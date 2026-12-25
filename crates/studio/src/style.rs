@@ -6,11 +6,11 @@ use eframe::egui::{
 };
 use kinetikwall_shared::{AccentColor, ThemeMode};
 
-pub const TEXT: Color32 = Color32::from_rgb(241, 245, 249);
-pub const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
-pub const EDGE: Color32 = Color32::from_rgb(38, 52, 70);
-pub const ACCENT: Color32 = Color32::from_rgb(34, 211, 238);
-const HOVER: Color32 = Color32::from_rgba_premultiplied(16, 28, 36, 24);
+pub const TEXT: Color32 = Color32::from_rgb(248, 244, 238);
+pub const MUTED: Color32 = Color32::from_rgb(176, 166, 152);
+pub const EDGE: Color32 = Color32::from_rgb(72, 54, 34);
+pub const ACCENT: Color32 = Color32::from_rgb(245, 158, 11);
+const HOVER: Color32 = Color32::from_rgba_premultiplied(38, 26, 14, 26);
 
 static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
 static ACCENT_ID: AtomicU8 = AtomicU8::new(2);
@@ -95,10 +95,10 @@ pub fn apply(ctx: &egui::Context, theme: ThemeMode, accent: AccentColor) {
         value.visuals = egui::Visuals::dark();
         value.visuals.override_text_color = Some(TEXT);
         value.visuals.panel_fill = Color32::TRANSPARENT;
-        value.visuals.window_fill = Color32::from_rgb(13, 16, 23);
-        value.visuals.extreme_bg_color = Color32::from_rgb(10, 14, 21);
-        value.visuals.widgets.inactive.bg_fill = Color32::from_rgb(21, 28, 39);
-        value.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(21, 28, 39);
+        value.visuals.window_fill = Color32::from_rgb(16, 13, 11);
+        value.visuals.extreme_bg_color = Color32::from_rgb(12, 10, 8);
+        value.visuals.widgets.inactive.bg_fill = Color32::from_rgb(29, 23, 18);
+        value.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(29, 23, 18);
         value.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, EDGE);
         value.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
     }
@@ -154,11 +154,11 @@ pub fn background(p: &Painter, r: Rect, nav: Rect, inspector: Rect, header: Rect
             return Color32::from_rgba_unmultiplied(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, 242);
         }
         let blobs = [
-            (0.15, 0.57, 23.0, [ar as f32 * 0.12, ag as f32 * 0.12, ab as f32 * 0.14]),
-            (0.77, 0.13, 29.0, [ar as f32 * 0.08, ag as f32 * 0.09, ab as f32 * 0.12]),
-            (0.82, 0.95, 19.0, [5.0, 16.0, 28.0]),
+            (0.14, 0.56, 18.0, [ar as f32 * 0.18, ag as f32 * 0.14, ab as f32 * 0.09]),
+            (0.80, 0.14, 22.0, [ar as f32 * 0.14, ag as f32 * 0.10, ab as f32 * 0.06]),
+            (0.82, 0.94, 16.0, [30.0, 18.0, 8.0]),
         ];
-        let mut rgb = [11.0, 14.0, 21.0];
+        let mut rgb = [15.0, 12.0, 10.0];
         for (cx, cy, falloff, shade) in blobs {
             let glow = (-(f32::powi(x - cx, 2) + f32::powi(y - cy, 2)) * falloff).exp();
             for i in 0..3 {
@@ -194,7 +194,7 @@ pub fn panel(p: &Painter, r: Rect, radius: u8) {
     p.rect(
         r,
         radius,
-        Color32::from_rgba_unmultiplied(19, 25, 35, 224),
+        Color32::from_rgba_unmultiplied(28, 22, 17, 228),
         Stroke::new(1.0, EDGE),
         StrokeKind::Inside,
     );

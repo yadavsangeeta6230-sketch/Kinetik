@@ -167,6 +167,10 @@ try {
         "--remap-path-prefix=$HOME=/home",
         "--remap-path-prefix=$root=/KinetikWall"
     ) | Where-Object { $_ }) -join [char]31
+    & cargo build --manifest-path (Join-Path $root "Cargo.toml") --target-dir (Join-Path $root "target") -p kinetikwall-shared --release --locked --target $target
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cargo shared build failed with exit code $LASTEXITCODE"
+    }
     & cargo build --manifest-path (Join-Path $root "Cargo.toml") --target-dir (Join-Path $root "target") --workspace --release --locked --target $target
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $originalFlags

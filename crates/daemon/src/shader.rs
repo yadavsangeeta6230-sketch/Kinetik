@@ -384,36 +384,14 @@ fn client_dimensions(hwnd: HWND, fallback: Bounds) -> (u32, u32) {
 fn surface_render_size(
     width: u32,
     height: u32,
-    backend: Backend,
-    lite: bool,
+    _backend: Backend,
+    _lite: bool,
     max_dim: u32,
 ) -> (u32, u32) {
     let max_dim = max_dim.max(1);
-    let w = width.clamp(1, max_dim);
-    let h = height.clamp(1, max_dim);
-    // Vulkan and OpenGL swapchains render 1:1 into the window without stretching,
-    // so only cap when DXGI_SCALING_STRETCH (DX12) handles upscale cleanly, and
-    // keep 1080p native on discrete GPUs while capping lite/iGPUs to 720p.
-    if backend != Backend::Dx12 || (!lite && w <= 1920 && h <= 1080) {
-        return (w, h);
-    }
-    let (max_w, max_h) = if lite {
-        (1280, 720)
-    } else if crate::video::dedicated_vram_mb().is_some_and(|mb| mb >= 6144) {
-        (2560, 1440)
-    } else {
-        (1920, 1080)
-    };
-    let max_w = max_w.min(max_dim);
-    let max_h = max_h.min(max_dim);
-    if w <= max_w && h <= max_h {
-        return (w, h);
-    }
-    let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
-    (
-        ((w as f64 * scale).round() as u32).clamp(1, max_dim),
-        ((h as f64 * scale).round() as u32).clamp(1, max_dim),
-    )
+    // Always render shaders at full native monitor resolution (clamped only to
+    // the GPU's hardware texture limit) so 1080p/1440p/4K displays stay crisp.
+    (width.clamp(1, max_dim), height.clamp(1, max_dim))
 }
 
 impl DesktopShader {

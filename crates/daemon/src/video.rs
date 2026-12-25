@@ -473,20 +473,13 @@ impl Drop for Source {
 fn swapchain_dimensions(target_w: u32, target_h: u32, vid_w: u32, vid_h: u32) -> (u32, u32) {
     let tw = target_w.max(2);
     let th = target_h.max(2);
-    let mut scale = (f64::from(vid_w) / f64::from(tw))
+    // Always preserve full native monitor resolution (up to source video resolution)
+    // with no 720p integrated-GPU cap, preventing blurry/pixelated wallpapers.
+    let scale = (f64::from(vid_w) / f64::from(tw))
         .max(f64::from(vid_h) / f64::from(th))
         .min(1.0);
-    let mut sw = ((f64::from(tw) * scale).round() as u32).clamp(2, tw);
-    let mut sh = ((f64::from(th) * scale).round() as u32).clamp(2, th);
-    if is_lite_gpu() {
-        let pixels = u64::from(sw) * u64::from(sh);
-        const LITE_MAX_PIXELS: u64 = 1280 * 720;
-        if pixels > LITE_MAX_PIXELS {
-            scale *= (LITE_MAX_PIXELS as f64 / pixels as f64).sqrt();
-            sw = ((f64::from(tw) * scale).round() as u32).clamp(2, tw);
-            sh = ((f64::from(th) * scale).round() as u32).clamp(2, th);
-        }
-    }
+    let sw = ((f64::from(tw) * scale).round() as u32).clamp(2, tw);
+    let sh = ((f64::from(th) * scale).round() as u32).clamp(2, th);
     ((sw & !1).max(2), (sh & !1).max(2))
 }
 

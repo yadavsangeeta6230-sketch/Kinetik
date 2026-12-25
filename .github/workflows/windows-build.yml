@@ -83,5 +83,5 @@ jobs:
             gh release create "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" \
               artifact/KinetikWall-Setup.exe artifact/SHA256SUMS.txt \
               --title "Kinetik Wall ${{ github.ref_name }}" \
-              --notes "Windows 10/11 (x64) installer for **Kinetik Wall** by Kinetik Labs. Now includes **automatic SHA-256 verified GitHub updates** in Settings and a **full interactive installer wizard** letting you choose your custom install location. Includes the Solar Sunset Fluid Motion Emblem logo, Amber default accent, Light/Dark theme + 5 accent colors, custom hotkey, auto-rotation, and 5 bundled HLSL shaders. Verified via \`SHA256SUMS.txt\`."
+              --notes "Windows 10/11 (x64) installer for **Kinetik Wall v1.5.0** by Kinetik Labs. **Removed the 720p integrated-GPU cap** so videos and HLSL shaders render at **full native monitor resolution (1080p/1440p/4K)** with crisp quality, switched the default app background to **warm Dark + Amber**, fixed the icon build order so the **Solar Sunset Fluid Motion Emblem** always embeds into the `.exe` taskbar icon, plus automatic SHA-256 GitHub updates and the full installer wizard with custom install location. Verified via \`SHA256SUMS.txt\`."
           fi
