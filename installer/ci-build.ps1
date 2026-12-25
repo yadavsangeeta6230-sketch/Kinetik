@@ -43,6 +43,17 @@ foreach ($name in @('ronin_storm')) {
     & (Join-Path $dxc 'dxc.exe') -spirv -fvk-use-dx-layout -T ps_6_0 -E fs_main -Fo (Join-Path $tools "$name.spv") $source
     if ($LASTEXITCODE -ne 0) { throw "Shader compile failed: $name" }
 }
+# Also validate embedded native .kwall HLSL template with DXC SPIR-V
+$kwallRs = Get-Content -Raw (Join-Path $root 'crates\daemon\src\kwall.rs')
+if ($kwallRs -match '(?s)pub const NATIVE_TEXTURE_FX_HLSL: &str = r#"\r?\n(.*?)"#;') {
+    $kwallHlsl = Join-Path $tools 'kwall_fx.hlsl'
+    Set-Content -LiteralPath $kwallHlsl -Value $Matches[1] -Encoding utf8
+    & (Join-Path $dxc 'dxc.exe') -spirv -fvk-use-dx-layout -T ps_6_0 -E fs_main -Fo (Join-Path $tools 'kwall_fx.spv') $kwallHlsl
+    if ($LASTEXITCODE -ne 0) { throw "Native kwall HLSL compile failed" }
+    Write-Host 'Verified NATIVE_TEXTURE_FX_HLSL compiles cleanly to SPIR-V with DXC.'
+} else {
+    throw 'Could not extract NATIVE_TEXTURE_FX_HLSL from crates/daemon/src/kwall.rs'
+}
 
 & (Join-Path $PSScriptRoot 'build.ps1') -DxcDirectory $dxc -InnoCompiler (Join-Path $inno 'ISCC.exe')
 

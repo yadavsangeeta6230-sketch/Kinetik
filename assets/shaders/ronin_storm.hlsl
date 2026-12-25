@@ -80,6 +80,10 @@ float fbm3(float2 p) {
     return v + 0.18 * noise(p);
 }
 
+float sqr(float x) {
+    return x * x;
+}
+
 float wrapAngle(float a) {
     return atan2(sin(a), cos(a));
 }
@@ -317,11 +321,11 @@ float3 renderFloor(float2 p, float t, float lightning, float frenzy) {
     // Wet puddles reflecting pale moon streak & distant warm lantern
     float puddle = smoothstep(0.35, 0.70, fbm2(fp * 0.45 + float2(2.3, -1.6)));
     float shimmer = smoothstep(0.38, 0.90, noise(float2(fp.x * 2.6, fp.y * 5.8 + t * 0.15)));
-    float moonRefl = exp(-pow(p.x * 2.6, 2.0)) * smoothstep(0.0, 0.15, depth) * exp(-depth * 1.45);
+    float moonRefl = exp(-sqr(p.x * 2.6)) * smoothstep(0.0, 0.15, depth) * exp(-depth * 1.45);
     stone += float3(0.56, 0.60, 0.70) * moonRefl * (0.18 + puddle * 0.34 * shimmer);
 
     if (p.x < -0.18 && depth < 0.36) {
-        float lanReflX = exp(-pow((p.x + 0.43) * 9.5, 2.0)) * exp(-depth * 4.5);
+        float lanReflX = exp(-sqr((p.x + 0.43) * 9.5)) * exp(-depth * 4.5);
         stone += float3(0.88, 0.44, 0.18) * lanReflX * puddle * 0.20 * shimmer;
     }
 
@@ -330,7 +334,7 @@ float3 renderFloor(float2 p, float t, float lightning, float frenzy) {
     float ripSeed = hash21(floor(ripUv));
     if (ripSeed > 0.58 && puddle > 0.15) {
         float ripT = frac(t * 0.95 + ripSeed * 7.1);
-        float ripRing = exp(-pow(abs(length(frac(ripUv) - 0.5) - ripT * 0.40) * 36.0, 2.0)) * (1.0 - ripT);
+        float ripRing = exp(-sqr((length(frac(ripUv) - 0.5) - ripT * 0.40) * 36.0)) * (1.0 - ripT);
         stone += float3(0.38, 0.44, 0.56) * ripRing * puddle * 0.36 * smoothstep(0.02, 0.16, depth);
     }
 
@@ -386,8 +390,8 @@ float3 evalSlash(float2 p, float4 s, float4 sm, float t, inout float floorGlow) 
                      * smoothstep(0.35, 0.78, brush);
     float body = saturate(outerSolid + innerWhisp * 0.65) * taper;
     // Twin-filament razor speed lines (main outer blade edge + faint inner echo)
-    float leading = exp(-pow(abs(distEdge - width * 0.20) / 0.0020, 2.0)) * taper;
-    float echoLine = exp(-pow(abs(distEdge + width * 1.15) / 0.0014, 2.0)) * taper * 0.42;
+    float leading = exp(-sqr((distEdge - width * 0.20) / 0.0020)) * taper;
+    float echoLine = exp(-sqr((distEdge + width * 1.15) / 0.0014)) * taper * 0.42;
 
     float3 trailCol = (sm.w > 1.5) ? float3(0.72, 0.80, 0.92) : (sm.w > 0.5) ? float3(0.96, 0.11, 0.14) : float3(0.84, 0.08, 0.12);
     float3 coreCol = float3(1.20, 1.16, 1.10);
@@ -778,7 +782,7 @@ float4 fs_main(Varyings input) : SV_Target {
     if (shockwave > 0.02) {
         float2 dH = p - hero.xy;
         float dist = length(dH) + 1e-4;
-        float wave = exp(-pow((dist - ((1.0 - shockwave) * 0.74 + 0.09)) * 28.0, 2.0)) * shockwave;
+        float wave = exp(-sqr((dist - ((1.0 - shockwave) * 0.74 + 0.09)) * 28.0)) * shockwave;
         p -= (dH / dist) * wave * 0.012;
     }
 

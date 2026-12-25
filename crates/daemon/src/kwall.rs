@@ -116,6 +116,15 @@ fn extract_data_uri(source: &str, key: &str) -> Option<(String, String)> {
     None
 }
 
+fn generate_fallback_thumb(photo_bytes: &[u8], id: &str, thumb_dir: &Path) -> Option<PathBuf> {
+    let _ = fs::create_dir_all(thumb_dir);
+    let img = image::load_from_memory(photo_bytes).ok()?;
+    let thumb = img.resize(640, 360, image::imageops::FilterType::Triangle);
+    let dst = thumb_dir.join(format!("{id}.png"));
+    thumb.save_with_format(&dst, image::ImageFormat::Png).ok()?;
+    Some(dst)
+}
+
 /// Converts a local `data.js` texture-shader folder (or imports an existing native
 /// `.kwall` folder) into a pure-native GPU wallpaper pack under
 /// `%LOCALAPPDATA%\KinetikWall\native-packs\<id>\`. Zero browser engine ever runs!
@@ -142,7 +151,7 @@ pub fn import_kwall_folder(folder: &Path, id: &str, thumb_dir: &Path) -> Result<
         if let Some(aux) = &manifest.aux {
             fs::copy(folder.join(aux), dest.join(aux))?;
         }
-        let thumb = copy_preview(folder, id, thumb_dir);
+        let thumb = copy_preview(folder, id, thumb_dir).or_else(|| generate_fallback_thumb(&photo_bytes, id, thumb_dir));
         return Ok(Wallpaper {
             id: id.to_string(),
             title: manifest.title,
@@ -208,7 +217,7 @@ pub fn import_kwall_folder(folder: &Path, id: &str, thumb_dir: &Path) -> Result<
     };
     let manifest_path = dest.join("kwall.json");
     fs::write(&manifest_path, serde_json::to_string_pretty(&manifest)?)?;
-    let thumb = copy_preview(folder, id, thumb_dir);
+    let thumb = copy_preview(folder, id, thumb_dir).or_else(|| generate_fallback_thumb(&photo_bytes, id, thumb_dir));
 
     Ok(Wallpaper {
         id: id.to_string(),
@@ -247,6 +256,15 @@ fn copy_preview(folder: &Path, id: &str, thumb_dir: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn generate_fallback_thumb(photo_bytes: &[u8], id: &str, thumb_dir: &Path) -> Option<PathBuf> {
+    let _ = fs::create_dir_all(thumb_dir);
+    let img = image::load_from_memory(photo_bytes).ok()?;
+    let thumb = img.resize(640, 360, image::imageops::FilterType::Triangle);
+    let dst = thumb_dir.join(format!("{id}.png"));
+    thumb.save_with_format(&dst, image::ImageFormat::Png).ok()?;
+    Some(dst)
 }
 
 /// Pure-native HLSL port of the 4-channel texture-rigged magic shader contract.
@@ -301,6 +319,10 @@ float fbm3(float2 p) {
     v += 0.30 * noise(p);
     p = float2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + float2(4.3, 2.7);
     return v + 0.15 * noise(p);
+}
+
+float sqr(float x) {
+    return x * x;
 }
 
 float3 rotateHue(float3 col, float angle) {
@@ -366,14 +388,14 @@ float4 fs_main(Varyings input) : SV_Target {
         float dd = dot(ev, ev);
         ec += exp(-dd / 110.0);
         eg += exp(-dd / 2600.0);
-        eg += exp(-pow(ev.y / 4.0, 2.0)) * exp(-abs(ev.x) / (45.0 + surge * 70.0)) * (0.3 + surge * 0.8);
+        eg += exp(-sqr(ev.y / 4.0)) * exp(-abs(ev.x) / (45.0 + surge * 70.0)) * (0.3 + surge * 0.8);
     }
     float ep = 0.72 + 0.28 * sin(t * 1.4) + 0.14 * sin(t * 5.1);
     col += lerp(light, float3(1.0, 1.0, 1.0), 0.6) * (ec * 0.6 + eg * 0.45) * ep * (1.0 + surge * 1.5 + mouse.z * 0.7);
 
     // Sweeping specular gleam across metal mask (aux.b).
     float sweepPos = fmod(t * 140.0, 2600.0) - 200.0;
-    float sw = exp(-pow((q.x * 0.8 + q.y * 0.6 - sweepPos) / 70.0, 2.0));
+    float sw = exp(-sqr((q.x * 0.8 + q.y * 0.6 - sweepPos) / 70.0));
     col += lerp(float3(1.0, 1.0, 1.0), light, 0.3) * B.b * sw * 0.45;
 
     // Energy crawling down hood rim (aux.a).
@@ -387,15 +409,15 @@ float4 fs_main(Varyings input) : SV_Target {
     float2 sv = sp - hs;
     float sr = length(sv);
     float sa = atan2(sv.y, sv.x);
-    float sig = exp(-pow((sr - 0.115) / 0.0020, 2.0))
-              + exp(-pow((sr - 0.135) / 0.0014, 2.0)) * 0.8
+    float sig = exp(-sqr((sr - 0.115) / 0.0020))
+              + exp(-sqr((sr - 0.135) / 0.0014)) * 0.8
               + smoothstep(0.004, 0.0, abs(sr - 0.125)) * step(0.6, frac(sa * 30.0 / 6.2832 + t * 0.15));
     col += light * sig * (0.14 + mouse.z * 0.9 + surge * 1.6);
 
     // Click shockwave burst.
     if (surge > 0.01) {
         float ringR = (1.0 - surge) * 0.55;
-        float ring = exp(-pow((sr - ringR) / 0.025, 2.0)) * surge;
+        float ring = exp(-sqr((sr - ringR) / 0.025)) * surge;
         col += light * ring * 1.1;
     }
 
