@@ -130,6 +130,9 @@ impl Preview {
         if let Some(video) = &self.video {
             video.set_paused(!focused);
         }
+        if item.kind.web() {
+            return false;
+        }
         if !focused {
             if item.kind.video() {
                 return self

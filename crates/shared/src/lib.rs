@@ -182,6 +182,9 @@ pub enum Kind {
     Mp4,
     Webm,
     Mkv,
+    Html,
+    Zip,
+    Url,
 }
 
 impl Kind {
@@ -199,7 +202,9 @@ impl Kind {
                 "mp4" => Self::Mp4,
                 "webm" => Self::Webm,
                 "mkv" => Self::Mkv,
-                _ => bail!("Choose an MP4, WebM, MKV, WGSL, or HLSL file."),
+                "html" | "htm" => Self::Html,
+                "zip" => Self::Zip,
+                _ => bail!("Choose an MP4, WebM, MKV, WGSL, HLSL, HTML, or ZIP wallpaper file."),
             },
         )
     }
@@ -210,6 +215,10 @@ impl Kind {
 
     pub fn video(self) -> bool {
         matches!(self, Self::Mp4 | Self::Webm | Self::Mkv)
+    }
+
+    pub fn web(self) -> bool {
+        matches!(self, Self::Html | Self::Zip | Self::Url)
     }
 
     pub fn builtin(self) -> bool {
@@ -224,6 +233,9 @@ impl Kind {
             Self::Mp4 => "MP4",
             Self::Webm => "WebM",
             Self::Mkv => "MKV",
+            Self::Html => "HTML",
+            Self::Zip => "ZIP Web",
+            Self::Url => "Web URL",
         }
     }
 }
@@ -234,6 +246,8 @@ pub struct Wallpaper {
     pub title: String,
     pub kind: Kind,
     pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub url: Option<String>,
     pub favorite: bool,
     pub width: u32,
     pub height: u32,
@@ -299,10 +313,44 @@ pub struct Config {
     /// Disable the 720p cap on integrated/low-power GPUs and render at full native monitor resolution.
     #[serde(default = "default_true")]
     pub full_resolution: bool,
+    /// Visual brightness multiplier applied to live/web wallpapers (0.2..=2.0).
+    #[serde(default = "default_one")]
+    pub brightness: f32,
+    /// Visual contrast multiplier applied to live/web wallpapers (0.2..=2.0).
+    #[serde(default = "default_one")]
+    pub contrast: f32,
+    /// Visual saturation multiplier applied to live/web wallpapers (0.0..=2.5).
+    #[serde(default = "default_one")]
+    pub saturation: f32,
+    /// Hue rotation in degrees (-180..=180).
+    #[serde(default)]
+    pub hue_shift: f32,
+    /// Optional soft backdrop blur in pixels for web wallpapers (0..=20).
+    #[serde(default)]
+    pub blur: f32,
+    /// Optional edge vignette intensity (0.0..=1.0).
+    #[serde(default)]
+    pub vignette: f32,
+    /// Show a sleek floating digital clock overlay on web/interactive wallpapers.
+    #[serde(default)]
+    pub show_clock: bool,
+    /// Use 24-hour clock format when the clock overlay is enabled.
+    #[serde(default)]
+    pub clock_24h: bool,
+    /// Allow mouse parallax & click reactions on interactive wallpapers.
+    #[serde(default = "default_true")]
+    pub mouse_interactive: bool,
+    /// Shuffle playlist order during automatic rotation.
+    #[serde(default)]
+    pub shuffle: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_one() -> f32 {
+    1.0
 }
 
 impl Default for Config {
@@ -332,6 +380,16 @@ impl Default for Config {
             auto_rotate_minutes: 0,
             hotkey_preset: HotkeyPreset::CtrlAltRight,
             full_resolution: true,
+            brightness: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            hue_shift: 0.0,
+            blur: 0.0,
+            vignette: 0.0,
+            show_clock: false,
+            clock_24h: false,
+            mouse_interactive: true,
+            shuffle: false,
         }
     }
 }
@@ -359,12 +417,33 @@ impl Config {
         if self.library.is_empty() {
             return None;
         }
+        if self.shuffle && self.library.len() > 1 {
+            return self.random();
+        }
         let index = self.library.iter().position(|item| item.id == self.current);
         Some(
             self.library[index.map_or(0, |i| (i + 1) % self.library.len())]
                 .id
                 .clone(),
         )
+    }
+
+    pub fn random(&self) -> Option<String> {
+        if self.library.is_empty() {
+            return None;
+        }
+        if self.library.len() == 1 {
+            return Some(self.library[0].id.clone());
+        }
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize);
+        let current_idx = self.library.iter().position(|item| item.id == self.current);
+        let mut idx = seed % self.library.len();
+        if Some(idx) == current_idx {
+            idx = (idx + 1) % self.library.len();
+        }
+        Some(self.library[idx].id.clone())
     }
 
     pub fn load() -> Result<Self> {
@@ -428,6 +507,23 @@ impl Config {
             self.shader_speed = clean_speed;
             changed = true;
         }
+        let clamp_field = |val: &mut f32, default: f32, min: f32, max: f32, changed: &mut bool| {
+            let clean = if val.is_finite() {
+                val.clamp(min, max)
+            } else {
+                default
+            };
+            if (clean - *val).abs() > f32::EPSILON || !val.is_finite() {
+                *val = clean;
+                *changed = true;
+            }
+        };
+        clamp_field(&mut self.brightness, 1.0, 0.2, 2.0, &mut changed);
+        clamp_field(&mut self.contrast, 1.0, 0.2, 2.0, &mut changed);
+        clamp_field(&mut self.saturation, 1.0, 0.0, 2.5, &mut changed);
+        clamp_field(&mut self.hue_shift, 0.0, -180.0, 180.0, &mut changed);
+        clamp_field(&mut self.blur, 0.0, 0.0, 20.0, &mut changed);
+        clamp_field(&mut self.vignette, 0.0, 0.0, 1.0, &mut changed);
         let before_lib = self.library.len();
         self.library.retain_mut(|item| {
             if !validate_safe_id(&item.id) {
@@ -452,6 +548,14 @@ impl Config {
                 if item.path.is_some() {
                     item.path = None;
                     changed = true;
+                }
+            } else if item.kind == Kind::Url {
+                let valid_url = item
+                    .url
+                    .as_deref()
+                    .is_some_and(|u| u.starts_with("https://") && u.len() <= 2048);
+                if !valid_url {
+                    return false;
                 }
             } else {
                 let Some(path) = item.path.as_deref() else {
@@ -1131,6 +1235,8 @@ pub enum Command {
     Status,
     Apply { id: String, display: String },
     Import(Vec<PathBuf>),
+    ImportWebFolder(PathBuf),
+    ImportUrl(String),
     DownloadCatalog(catalog::CatalogItem),
     DismissCatalogError(String),
     Rename { id: String, title: String },
@@ -1138,6 +1244,7 @@ pub enum Command {
     Remove(String),
     Pause(bool),
     Next,
+    Random,
     SetVolume(u8),
     SetMuted(bool),
     SetFps(Fps),
@@ -1152,7 +1259,19 @@ pub enum Command {
     SetTheme(ThemeMode),
     SetAccent(AccentColor),
     SetAutoRotate(u32),
+    SetShuffle(bool),
     SetFullResolution(bool),
+    SetMouseInteractive(bool),
+    SetClock { show: bool, clock_24h: bool },
+    SetVisuals {
+        brightness: f32,
+        contrast: f32,
+        saturation: f32,
+        hue_shift: f32,
+        blur: f32,
+        vignette: f32,
+    },
+    ResetVisuals,
     SetFullscreenPause(bool),
     SetBatteryPause(bool),
     SetAutoUpdate(bool),
@@ -1273,6 +1392,7 @@ mod tests {
                     title: "bad".into(),
                     kind: Kind::Wgsl,
                     path: Some(PathBuf::from(r"C:\good.wgsl")),
+                    url: None,
                     favorite: false,
                     width: 1920,
                     height: 1080,
@@ -1284,6 +1404,7 @@ mod tests {
                     title: "  Valid  ".into(),
                     kind: Kind::Wgsl,
                     path: Some(PathBuf::from(r"C:\good.wgsl")),
+                    url: None,
                     favorite: true,
                     width: 1920,
                     height: 1080,
@@ -1378,6 +1499,7 @@ mod tests {
             path: Some(PathBuf::from(
                 r"C:\Users\Demo\AppData\Local\KinetikWall\catalog-downloads\sharingan-edit-snapyt-app.mp4",
             )),
+            url: None,
             favorite: false,
             width: 1280,
             height: 720,
@@ -1405,6 +1527,7 @@ mod tests {
             title: "MyPrivateVideoTitle".into(),
             kind: Kind::Mp4,
             path: Some(PathBuf::from("C:\\SecretFolder\\PrivateMovie.mp4")),
+            url: None,
             favorite: false,
             width: 1920,
             height: 1080,

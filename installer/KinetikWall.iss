@@ -1,5 +1,5 @@
 #define AppName "Kinetik Wall"
-#define AppVersion "1.1.1"
+#define AppVersion "1.1.2"
 #define AppPublisher "Kinetik Labs"
 
 [Setup]
@@ -59,6 +59,12 @@ Source: "..\dist\KinetikWall-Release\shaders\examples\void_singularity.hlsl"; De
 Source: "..\dist\KinetikWall-Release\shaders\examples\koi_eclipse.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\kinetik_pulse.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\solar_aurora.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\examples\amber_ember.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\examples\cyber_rain.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\examples\ocean_biolum.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\examples\starfield_warp.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\examples\minimal_waves.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\examples\kinetik_constellation.html"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\*.spv"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]

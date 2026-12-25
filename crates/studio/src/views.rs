@@ -401,15 +401,16 @@ impl Studio {
         let (x, y, width) = (bounds.left(), bounds.top(), bounds.width());
         let y_search = y + 45.0;
         let filters = [
-            (Filter::All, "All", None, 44.0),
-            (Filter::Videos, "Videos", Some("play"), 72.0),
-            (Filter::Shaders, "Shaders", Some("shaders"), 79.0),
-            (Filter::Favorites, "Favorites", Some("star_outline"), 87.0),
+            (Filter::All, "All", None, 42.0),
+            (Filter::Videos, "Videos", Some("play"), 70.0),
+            (Filter::Shaders, "Shaders", Some("shaders"), 76.0),
+            (Filter::Web, "Web", Some("displays"), 58.0),
+            (Filter::Favorites, "Favs", Some("star_outline"), 58.0),
         ];
         let search_width = if shaders {
             width
         } else {
-            (width - 306.0).max(150.0)
+            (width - 332.0).max(120.0)
         };
         let search = rect(x, y_search, search_width, 34.0);
         style::panel(ui.painter(), search, 6);
@@ -445,40 +446,77 @@ impl Studio {
             }
         }
 
-        let add_y = y_search + 51.0;
+        let add_y = y_search + 48.0;
         let label = if self.importing {
             "Importing…"
         } else if shaders {
             "Add Shader"
         } else {
-            "Add Wallpaper"
+            "Add File"
         };
         if button(
             ui,
-            rect(x, add_y, 145.0, 34.0),
+            rect(x, add_y, 114.0, 34.0),
             label,
             Some("plus"),
             Tone::Primary,
         )
+        .on_hover_text("Import MP4, WebM, MKV, WGSL, HLSL, HTML, or ZIP wallpaper")
         .clicked()
         {
             self.pick(shaders);
         }
-        let hint = if shaders {
-            "WGSL and HLSL"
+        if !shaders {
+            if button(
+                ui,
+                rect(x + 122.0, add_y, 108.0, 34.0),
+                "Web Folder",
+                Some("folder_open"),
+                Tone::Neutral,
+            )
+            .on_hover_text("Import an extracted interactive HTML/WebGL wallpaper folder")
+            .clicked()
+            {
+                self.pick_web_folder();
+            }
+            if button(
+                ui,
+                rect(x + 238.0, add_y, 92.0, 34.0),
+                "Web URL",
+                Some("displays"),
+                Tone::Neutral,
+            )
+            .on_hover_text("Turn any HTTPS website or shader page into a live wallpaper")
+            .clicked()
+            {
+                self.dialog = Some(Dialog::AddUrl {
+                    url: "https://".into(),
+                });
+            }
+            if button(
+                ui,
+                rect(x + 338.0, add_y, 82.0, 34.0),
+                "Random",
+                Some("bolt"),
+                Tone::Neutral,
+            )
+            .on_hover_text("Switch to a random wallpaper from your library")
+            .clicked()
+            {
+                self.command(Command::Random);
+            }
         } else {
-            "MP4, WebM, MKV, WGSL, and HLSL"
-        };
-        text(
-            ui.painter(),
-            pos2(x + 157.0, add_y + 17.0),
-            Align2::LEFT_CENTER,
-            hint,
-            12.0,
-            MUTED,
-        );
+            text(
+                ui.painter(),
+                pos2(x + 126.0, add_y + 17.0),
+                Align2::LEFT_CENTER,
+                "WGSL & HLSL GPU Shaders",
+                12.0,
+                style::muted(),
+            );
+        }
 
-        let y_grid = add_y + 53.0;
+        let y_grid = add_y + 50.0;
         let mut grid = child(
             ui,
             Rect::from_min_max(pos2(x - 2.0, y_grid), bounds.max),
@@ -498,6 +536,7 @@ impl Studio {
                         Filter::All => true,
                         Filter::Videos => item.kind.video(),
                         Filter::Shaders => item.kind.shader(),
+                        Filter::Web => item.kind.web(),
                         Filter::Favorites => item.favorite,
                     }
                 };
@@ -608,20 +647,34 @@ impl Studio {
         if active {
             style::active(ui.painter(), pos2(r.left() + 8.0, r.top() + 8.0));
         }
-        let media = rect(r.right() - 29.0, r.top() + 7.0, 22.0, 22.0);
-        ui.painter()
-            .rect_filled(media, 5, Color32::from_black_alpha(147));
-        icon(
-            ui,
-            media.shrink(3.0),
-            if item.kind.shader() {
-                "shaders"
-            } else {
-                "play"
-            },
+        let (pill_label, pill_bg, pill_fg) = if item.kind.web() {
+            (
+                item.kind.label(),
+                Color32::from_rgba_unmultiplied(16, 185, 129, 210),
+                Color32::WHITE,
+            )
+        } else if item.kind.shader() {
+            (
+                "SHADER",
+                Color32::from_rgba_unmultiplied(245, 158, 11, 220),
+                Color32::from_rgb(20, 14, 6),
+            )
+        } else {
+            (
+                "VIDEO",
+                Color32::from_rgba_unmultiplied(14, 165, 233, 215),
+                Color32::WHITE,
+            )
+        };
+        style::badge(
+            ui.painter(),
+            pos2(r.right() - 56.0, r.top() + 8.0),
+            pill_label,
+            pill_bg,
+            pill_fg,
         );
         let title = rect(r.left() + 9.0, image.bottom() + 3.0, r.width() - 18.0, 23.0);
-        style::clipped_text(ui.painter(), title, &item.title, 15.0, TEXT);
+        style::clipped_text(ui.painter(), title, &item.title, 15.0, style::fg());
         if ui
             .interact(title, ui.scope_id().with("title"), Sense::click())
             .clicked()
@@ -678,6 +731,10 @@ impl Studio {
         egui::Popup::menu(&menu)
             .id(menu_id.with("menu"))
             .show(|ui| {
+                if item.kind.web() && ui.button("Open interactive controls").clicked() {
+                    self.open_web_controls(item);
+                    ui.close();
+                }
                 if ui.button("Rename").clicked() {
                     self.dialog = Some(Dialog::Rename {
                         id: item.id.clone(),
@@ -719,11 +776,15 @@ impl Studio {
             && !star_resp.hovered()
             && !menu.hovered();
         if selected {
-            ui.painter()
-                .rect_stroke(r, 10, Stroke::new(2.0, ACCENT), StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                r,
+                10,
+                Stroke::new(2.0, style::accent_color()),
+                StrokeKind::Inside,
+            );
         } else if card_hovered {
             ui.painter()
-                .rect_stroke(r, 10, Stroke::new(1.0, MUTED), StrokeKind::Inside);
+                .rect_stroke(r, 10, Stroke::new(1.0, style::muted()), StrokeKind::Inside);
         }
     }
 
@@ -742,60 +803,69 @@ impl Studio {
                     250.0
                 };
                 let (stack, _) = ui.allocate_exact_size(vec2(w, content_height), Sense::hover());
-                let ui = &mut child(ui, stack, "sections");
-                if let Some(item) = item {
-                    let r = rect(stack.left(), stack.top(), w, preview_space);
-                    let title_y = r.top();
-                    let active = self.snapshot.config.assigned(&self.target) == item.id
-                        && self.snapshot.telemetry.status == kinetikwall_shared::RESUME_MESSAGE;
-                    style::clipped_text(
-                        ui.painter(),
-                        rect(r.left(), title_y, w - if active { 68.0 } else { 1.0 }, 25.0),
-                        &item.title,
-                        21.5,
-                        TEXT,
-                    );
-                    if active {
-                        style::active(ui.painter(), pos2(r.right() - 59.0, title_y + 2.0));
+                let selected_item = item.clone();
+                {
+                    let ui = &mut child(ui, stack, "sections");
+                    if let Some(item) = item {
+                        let r = rect(stack.left(), stack.top(), w, preview_space);
+                        let title_y = r.top();
+                        let active = self.snapshot.config.assigned(&self.target) == item.id
+                            && self.snapshot.telemetry.status == kinetikwall_shared::RESUME_MESSAGE;
+                        style::clipped_text(
+                            ui.painter(),
+                            rect(r.left(), title_y, w - if active { 68.0 } else { 1.0 }, 25.0),
+                            &item.title,
+                            21.5,
+                            style::fg(),
+                        );
+                        if active {
+                            style::active(ui.painter(), pos2(r.right() - 59.0, title_y + 2.0));
+                        }
+                        let mut x = r.left();
+                        let y = title_y + 30.0;
+                        for label in [
+                            item.kind.label().into(),
+                            item.resolution(),
+                            item.frame_rate(),
+                        ] {
+                            x += tag(ui, pos2(x, y), &label, 11.2);
+                        }
+                        let playback = rect(stack.left(), stack.top() + preview_space, w, 202.0);
+                        self.playback(ui, playback);
+                    } else {
+                        style::panel(ui.painter(), stack, 10);
+                        let logo = rect(stack.center().x - 42.0, stack.top() + 30.0, 84.0, 84.0);
+                        ui.put(
+                            logo,
+                            egui::Image::from_bytes(
+                                "bytes://kinetikwall-empty-brand.png",
+                                include_bytes!("../../../assets/brand/kinetik_logo_512.png"),
+                            )
+                            .fit_to_exact_size(logo.size()),
+                        );
+                        text(
+                            ui.painter(),
+                            pos2(stack.center().x, stack.top() + 139.0),
+                            Align2::CENTER_CENTER,
+                            "No wallpaper selected",
+                            16.0,
+                            style::fg(),
+                        );
+                        text(
+                            ui.painter(),
+                            pos2(stack.center().x, stack.top() + 169.0),
+                            Align2::CENTER_CENTER,
+                            "Add a video, shader, HTML/ZIP, or URL.",
+                            12.0,
+                            style::muted(),
+                        );
                     }
-                    let mut x = r.left();
-                    let y = title_y + 30.0;
-                    for label in [
-                        item.kind.label().into(),
-                        item.resolution(),
-                        item.frame_rate(),
-                    ] {
-                        x += tag(ui, pos2(x, y), &label, 11.2);
-                    }
-                    let playback = rect(stack.left(), stack.top() + preview_space, w, 202.0);
-                    self.playback(ui, playback);
-                } else {
-                    style::panel(ui.painter(), stack, 10);
-                    let logo = rect(stack.center().x - 42.0, stack.top() + 30.0, 84.0, 84.0);
-                    ui.put(
-                        logo,
-                        egui::Image::from_bytes(
-                            "bytes://kinetikwall-empty-brand.png",
-                            include_bytes!("../../../assets/brand/kinetik_logo_512.png"),
-                        )
-                        .fit_to_exact_size(logo.size()),
-                    );
-                    text(
-                        ui.painter(),
-                        pos2(stack.center().x, stack.top() + 139.0),
-                        Align2::CENTER_CENTER,
-                        "No wallpaper selected",
-                        16.0,
-                        TEXT,
-                    );
-                    text(
-                        ui.painter(),
-                        pos2(stack.center().x, stack.top() + 169.0),
-                        Align2::CENTER_CENTER,
-                        "Add a video or custom shader to get started.",
-                        12.0,
-                        MUTED,
-                    );
+                }
+                if let Some(item) = selected_item {
+                    ui.add_space(10.0);
+                    ui.set_width(w);
+                    self.customize_panel(ui, &item);
+                    ui.add_space(20.0);
                 }
             });
     }
@@ -915,6 +985,80 @@ impl Studio {
                     ui.selectable_value(&mut self.target, display.id.clone(), display.label());
                 }
             });
+    }
+
+    fn customize_panel(&mut self, ui: &mut Ui, item: &Wallpaper) {
+        let cfg = self.snapshot.config.clone();
+        group(ui, "Interactive & overlay", |ui| {
+            let interactive = cfg.mouse_interactive;
+            if setting(ui, "Mouse parallax & clicks", interactive) {
+                self.command(Command::SetMouseInteractive(!interactive));
+            }
+            let show_clock = cfg.show_clock;
+            if setting(ui, "Floating clock overlay", show_clock) {
+                self.command(Command::SetClock {
+                    show: !show_clock,
+                    clock_24h: cfg.clock_24h,
+                });
+            }
+            if show_clock {
+                let c24 = cfg.clock_24h;
+                if setting(ui, "24-hour clock format", c24) {
+                    self.command(Command::SetClock {
+                        show: true,
+                        clock_24h: !c24,
+                    });
+                }
+            }
+            if item.kind.web() {
+                ui.add_space(4.0);
+                if ui.button("Open interactive controls").clicked() {
+                    self.open_web_controls(item);
+                }
+                ui.label(
+                    RichText::new("Customize moods, bloom & effects built into this web wallpaper.")
+                        .size(11.0)
+                        .color(style::muted()),
+                );
+            }
+        });
+        ui.add_space(8.0);
+        group(ui, "Visual tuning", |ui| {
+            let mut changed = false;
+            let b = ui.add(Slider::new(&mut self.brightness, 0.2..=2.0).fixed_decimals(2).text("Brightness"));
+            changed |= slider_commit(ui, &b);
+            let c = ui.add(Slider::new(&mut self.contrast, 0.2..=2.0).fixed_decimals(2).text("Contrast"));
+            changed |= slider_commit(ui, &c);
+            let s = ui.add(Slider::new(&mut self.saturation, 0.0..=2.5).fixed_decimals(2).text("Saturation"));
+            changed |= slider_commit(ui, &s);
+            let h = ui.add(Slider::new(&mut self.hue_shift, -180.0..=180.0).fixed_decimals(0).suffix("°").text("Hue"));
+            changed |= slider_commit(ui, &h);
+            let bl = ui.add(Slider::new(&mut self.blur, 0.0..=20.0).fixed_decimals(1).suffix("px").text("Blur"));
+            changed |= slider_commit(ui, &bl);
+            let v = ui.add(Slider::new(&mut self.vignette, 0.0..=1.0).fixed_decimals(2).text("Vignette"));
+            changed |= slider_commit(ui, &v);
+            if changed {
+                self.command(Command::SetVisuals {
+                    brightness: self.brightness,
+                    contrast: self.contrast,
+                    saturation: self.saturation,
+                    hue_shift: self.hue_shift,
+                    blur: self.blur,
+                    vignette: self.vignette,
+                });
+            }
+            if ui.button("Reset visuals").clicked() {
+                self.brightness = 1.0;
+                self.contrast = 1.0;
+                self.saturation = 1.0;
+                self.hue_shift = 0.0;
+                self.blur = 0.0;
+                self.vignette = 0.0;
+                self.speed = 1.0;
+                self.color = [255; 3];
+                self.command(Command::ResetVisuals);
+            }
+        });
     }
 
     fn audio(&mut self, ui: &mut Ui) {
@@ -1122,6 +1266,10 @@ impl Studio {
                         }
                     });
             });
+            let shuffle = self.snapshot.config.shuffle;
+            if setting(ui, "Shuffle playlist order", shuffle) {
+                self.command(Command::SetShuffle(!shuffle));
+            }
             ui.horizontal(|ui| {
                 if ui.button("Open configuration folder").clicked()
                     && let Err(error) = config_dir().and_then(|path| {
@@ -1286,6 +1434,7 @@ impl Studio {
         let heading = match dialog {
             Dialog::Rename { .. } => "Rename wallpaper",
             Dialog::Remove { .. } => "Remove wallpaper",
+            Dialog::AddUrl { .. } => "Add interactive web URL wallpaper",
         };
         let mut keep = true;
         let mut confirmed = None;
@@ -1314,6 +1463,18 @@ impl Studio {
                         ui.label(format!("Remove {title} from your library?"));
                         if ui.button("Remove wallpaper").clicked() {
                             confirmed = Some(Command::Remove(id.clone()));
+                        }
+                    }
+                    Dialog::AddUrl { url } => {
+                        ui.label("Paste an HTTPS URL (website, Shadertoy, or interactive web page):");
+                        let field = ui.add(TextEdit::singleline(url).desired_width(340.0));
+                        let valid = url.trim().starts_with("https://") && url.trim().len() > 10;
+                        if ui.add_enabled(valid, Button::new("Add URL Wallpaper")).clicked()
+                            || (field.lost_focus()
+                                && ui.input(|i| i.key_pressed(Key::Enter))
+                                && valid)
+                        {
+                            confirmed = Some(Command::ImportUrl(url.trim().to_string()));
                         }
                     }
                 }
@@ -1409,8 +1570,12 @@ impl Studio {
             top.painter().rect(
                 r,
                 8,
-                Color32::from_rgb(33, 30, 48),
-                Stroke::new(1.0, EDGE),
+                if style::is_light() {
+                    Color32::from_rgb(255, 255, 255)
+                } else {
+                    Color32::from_rgb(31, 24, 19)
+                },
+                Stroke::new(1.0, style::edge()),
                 StrokeKind::Inside,
             );
             let text_rect = rect(
@@ -1482,7 +1647,7 @@ fn segment(ui: &mut Ui, r: Rect, index: usize, count: usize, label: &str, select
         Align2::CENTER_CENTER,
         label,
         11.5,
-        TEXT,
+        if selected { Color32::WHITE } else { style::fg() },
     );
     response.clicked()
 }
@@ -1499,14 +1664,18 @@ fn section_heading(ui: &Ui, r: Rect, symbol: &str, title: &str) {
         Align2::LEFT_CENTER,
         title,
         14.5,
-        TEXT,
+        style::fg(),
     );
 }
 
 fn group(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(Color32::from_rgb(31, 29, 44))
-        .stroke(Stroke::new(1.0, EDGE))
+        .fill(if style::is_light() {
+            Color32::from_rgb(255, 255, 255)
+        } else {
+            Color32::from_rgb(28, 22, 17)
+        })
+        .stroke(Stroke::new(1.0, style::edge()))
         .corner_radius(10)
         .inner_margin(14)
         .show(ui, |ui| {

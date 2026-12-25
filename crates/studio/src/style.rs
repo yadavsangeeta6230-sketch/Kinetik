@@ -25,9 +25,49 @@ fn current_accent() -> AccentColor {
     }
 }
 
+pub fn is_light() -> bool {
+    LIGHT_MODE.load(Ordering::Relaxed)
+}
+
+pub fn fg() -> Color32 {
+    if is_light() {
+        Color32::from_rgb(20, 22, 28)
+    } else {
+        TEXT
+    }
+}
+
+pub fn muted() -> Color32 {
+    if is_light() {
+        Color32::from_rgb(88, 96, 112)
+    } else {
+        MUTED
+    }
+}
+
+pub fn edge() -> Color32 {
+    if is_light() {
+        Color32::from_rgb(208, 213, 222)
+    } else {
+        EDGE
+    }
+}
+
 pub fn accent_color() -> Color32 {
     let [r, g, b] = current_accent().rgb();
     Color32::from_rgb(r, g, b)
+}
+
+pub fn badge(p: &Painter, pos: Pos2, label: &str, bg: Color32, text_color: Color32) {
+    let font = FontId::new(10.0, FontFamily::Proportional);
+    let galley = p.layout_no_wrap(label.to_string(), font, text_color);
+    let r = Rect::from_min_size(pos, vec2(galley.size().x + 12.0, 19.0));
+    p.rect_filled(r, 6, bg);
+    p.galley(
+        pos2(r.left() + 6.0, r.center().y - galley.size().y * 0.5),
+        galley,
+        text_color,
+    );
 }
 
 pub fn style(ctx: &egui::Context) {
@@ -181,23 +221,38 @@ pub fn background(p: &Painter, r: Rect, nav: Rect, inspector: Rect, header: Rect
         }
     }
     p.add(egui::Shape::mesh(mesh));
-    p.rect_filled(nav, 0.0, Color32::from_white_alpha(8));
-    p.rect_filled(inspector, 0.0, Color32::from_white_alpha(7));
-    p.rect_filled(header, 0.0, Color32::from_black_alpha(68));
-    let divider = Stroke::new(1.0, Color32::from_white_alpha(33));
-    p.line_segment([header.left_bottom(), header.right_bottom()], divider);
-    p.line_segment([nav.right_top(), nav.right_bottom()], divider);
-    p.line_segment([inspector.left_top(), inspector.left_bottom()], divider);
+    if is_light {
+        p.rect_filled(nav, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 165));
+        p.rect_filled(inspector, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 150));
+        p.rect_filled(header, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 190));
+        let divider = Stroke::new(1.0, Color32::from_black_alpha(26));
+        p.line_segment([header.left_bottom(), header.right_bottom()], divider);
+        p.line_segment([nav.right_top(), nav.right_bottom()], divider);
+        p.line_segment([inspector.left_top(), inspector.left_bottom()], divider);
+    } else {
+        p.rect_filled(nav, 0.0, Color32::from_white_alpha(6));
+        p.rect_filled(inspector, 0.0, Color32::from_white_alpha(5));
+        p.rect_filled(header, 0.0, Color32::from_black_alpha(84));
+        let divider = Stroke::new(1.0, Color32::from_white_alpha(28));
+        p.line_segment([header.left_bottom(), header.right_bottom()], divider);
+        p.line_segment([nav.right_top(), nav.right_bottom()], divider);
+        p.line_segment([inspector.left_top(), inspector.left_bottom()], divider);
+    }
 }
 
 pub fn panel(p: &Painter, r: Rect, radius: u8) {
-    p.rect(
-        r,
-        radius,
-        Color32::from_rgba_unmultiplied(28, 22, 17, 228),
-        Stroke::new(1.0, EDGE),
-        StrokeKind::Inside,
-    );
+    let (fill, stroke) = if is_light() {
+        (
+            Color32::from_rgba_unmultiplied(255, 255, 255, 224),
+            edge(),
+        )
+    } else {
+        (
+            Color32::from_rgba_unmultiplied(28, 22, 17, 232),
+            edge(),
+        )
+    };
+    p.rect(r, radius, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
 }
 
 pub fn purple(p: &Painter, r: Rect, radius: u8, quiet: bool) {

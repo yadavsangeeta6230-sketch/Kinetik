@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kinetik Constellation</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0a08; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+let w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+const mouse = { x: -9999, y: -9999, down: false };
+const N = 75;
+const pts = [];
+
+function resize() {
+  w = window.innerWidth; h = window.innerHeight;
+  c.width = w * dpr; c.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('pointerleave', () => { mouse.x = -9999; mouse.y = -9999; });
+window.addEventListener('pointerdown', () => { mouse.down = true; for (const p of pts) { const dx = p.x - mouse.x, dy = p.y - mouse.y, d = Math.hypot(dx, dy); if (d < 260 && d > 1) { p.vx += (dx / d) * 3.5; p.vy += (dy / d) * 3.5; } } });
+window.addEventListener('pointerup', () => { mouse.down = false; });
+
+resize();
+for (let i = 0; i < N; i++) {
+  pts.push({
+    x: Math.random() * w, y: Math.random() * h,
+    vx: (Math.random() - 0.5) * 0.65, vy: (Math.random() - 0.5) * 0.65,
+    r: 1.5 + Math.random() * 2.4,
+    hue: 22 + Math.random() * 26
+  });
+}
+
+function frame() {
+  const g = ctx.createRadialGradient(w * 0.3, h * 0.65, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
+  g.addColorStop(0, '#2a180d');
+  g.addColorStop(0.55, '#140e0b');
+  g.addColorStop(1, '#080605');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  for (let i = 0; i < N; i++) {
+    const p = pts[i];
+    const dx = mouse.x - p.x, dy = mouse.y - p.y, d = Math.hypot(dx, dy);
+    if (d < 180 && d > 1) {
+      p.vx += (dx / d) * 0.04;
+      p.vy += (dy / d) * 0.04;
+    }
+    p.vx *= 0.992; p.vy *= 0.992;
+    p.x += p.vx; p.y += p.vy;
+    if (p.x < 0 || p.x > w) p.vx *= -1;
+    if (p.y < 0 || p.y > h) p.vy *= -1;
+    p.x = Math.max(0, Math.min(w, p.x));
+    p.y = Math.max(0, Math.min(h, p.y));
+  }
+
+  for (let i = 0; i < N; i++) {
+    for (let j = i + 1; j < N; j++) {
+      const a = pts[i], b = pts[j];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < 135) {
+        const alpha = (1 - d / 135) * 0.42;
+        ctx.strokeStyle = `hsla(35, 95%, 62%, ${alpha})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+    const p = pts[i];
+    ctx.fillStyle = `hsla(${p.hue}, 96%, 68%, 0.92)`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

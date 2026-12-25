@@ -8,6 +8,7 @@ mod shader;
 mod shell;
 mod telemetry;
 mod video;
+mod web;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -228,6 +229,12 @@ fn run() -> Result<()> {
         "koi_eclipse.hlsl",
         "kinetik_pulse.hlsl",
         "solar_aurora.hlsl",
+        "amber_ember.hlsl",
+        "cyber_rain.hlsl",
+        "ocean_biolum.hlsl",
+        "starfield_warp.hlsl",
+        "minimal_waves.hlsl",
+        "kinetik_constellation.html",
     ];
     let has_all_bundled = bundled_names.iter().all(|target| {
         config.library.iter().any(|item| {
@@ -469,7 +476,10 @@ fn pipe_loop(listener: interprocess::local_socket::Listener, endpoint: Endpoint)
                 return;
             };
             let exit = matches!(command, Command::Exit);
-            let is_import = matches!(command, Command::Import(_));
+            let is_import = matches!(
+                command,
+                Command::Import(_) | Command::ImportWebFolder(_) | Command::ImportUrl(_)
+            );
             let (tx, rx) = mpsc::sync_channel(1);
             match command {
                 Command::Import(paths) => {
@@ -477,6 +487,18 @@ fn pipe_loop(listener: interprocess::local_socket::Listener, endpoint: Endpoint)
                     let import_endpoint = endpoint.clone();
                     thread::spawn(move || {
                         import_endpoint.post(Request::Import(import_files(paths), tx));
+                    });
+                }
+                Command::ImportWebFolder(folder) => {
+                    let import_endpoint = endpoint.clone();
+                    thread::spawn(move || {
+                        import_endpoint.post(Request::Import(import_web_folder(folder), tx));
+                    });
+                }
+                Command::ImportUrl(url) => {
+                    let import_endpoint = endpoint.clone();
+                    thread::spawn(move || {
+                        import_endpoint.post(Request::Import(import_url_item(url), tx));
                     });
                 }
                 command => endpoint.post(Request::Pipe(command, tx)),
@@ -1039,7 +1061,9 @@ impl Daemon {
         let mut deleted_thumbnail = None;
         let notice = match command {
             Command::Status | Command::Exit => return Ok(None),
-            Command::Import(_) => bail!("Import must be prepared by the media worker"),
+            Command::Import(_) | Command::ImportWebFolder(_) | Command::ImportUrl(_) => {
+                bail!("Import must be prepared by the media worker")
+            }
             Command::DownloadCatalog(item) => {
                 return self.start_catalog_download(item);
             }
@@ -1123,6 +1147,13 @@ impl Daemon {
             }
             Command::Next => {
                 let next = config.next().context("The library is empty")?;
+                return self.run_command(Command::Apply {
+                    id: next,
+                    display: ALL_DISPLAYS.into(),
+                });
+            }
+            Command::Random => {
+                let next = config.random().context("The library is empty")?;
                 return self.run_command(Command::Apply {
                     id: next,
                     display: ALL_DISPLAYS.into(),
@@ -1253,6 +1284,50 @@ impl Daemon {
             Command::SetFullResolution(value) => {
                 config.full_resolution = value;
                 rebuild = true;
+                None
+            }
+            Command::SetShuffle(value) => {
+                config.shuffle = value;
+                None
+            }
+            Command::SetMouseInteractive(value) => {
+                config.mouse_interactive = value;
+                rebuild = self.engine.as_ref().is_some_and(Engine::has_web);
+                None
+            }
+            Command::SetClock { show, clock_24h } => {
+                config.show_clock = show;
+                config.clock_24h = clock_24h;
+                rebuild = self.engine.as_ref().is_some_and(Engine::has_web);
+                None
+            }
+            Command::SetVisuals {
+                brightness,
+                contrast,
+                saturation,
+                hue_shift,
+                blur,
+                vignette,
+            } => {
+                config.brightness = brightness.clamp(0.2, 2.0);
+                config.contrast = contrast.clamp(0.2, 2.0);
+                config.saturation = saturation.clamp(0.0, 2.5);
+                config.hue_shift = hue_shift.clamp(-180.0, 180.0);
+                config.blur = blur.clamp(0.0, 20.0);
+                config.vignette = vignette.clamp(0.0, 1.0);
+                rebuild = self.engine.as_ref().is_some_and(Engine::has_web);
+                None
+            }
+            Command::ResetVisuals => {
+                config.brightness = 1.0;
+                config.contrast = 1.0;
+                config.saturation = 1.0;
+                config.hue_shift = 0.0;
+                config.blur = 0.0;
+                config.vignette = 0.0;
+                config.shader_color = [255; 3];
+                config.shader_speed = 1.0;
+                rebuild = self.engine.as_ref().is_some_and(Engine::has_web);
                 None
             }
             Command::ClearAssignment(value) => {
@@ -1649,13 +1724,66 @@ fn hotkey_spec(preset: HotkeyPreset) -> (HOT_KEY_MODIFIERS, u32) {
     }
 }
 
+fn import_web_folder(folder: PathBuf) -> Result<(Vec<Wallpaper>, Vec<String>)> {
+    let thumb_dir = config_dir()?.join("thumbnails");
+    fs::create_dir_all(&thumb_dir)?;
+    let id = format!(
+        "web-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis())
+    );
+    let item = web::import_folder_wallpaper(&folder, &id, &thumb_dir)?;
+    Ok((vec![item], Vec::new()))
+}
+
+fn import_url_item(raw_url: String) -> Result<(Vec<Wallpaper>, Vec<String>)> {
+    let url = raw_url.trim().to_string();
+    if !url.starts_with("https://") || url.len() > 2048 || url.contains(['\r', '\n', '\0']) {
+        bail!("Enter a valid HTTPS URL (starting with https://).");
+    }
+    let id = format!(
+        "url-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis())
+    );
+    let title = url
+        .trim_start_matches("https://")
+        .split('/')
+        .next()
+        .unwrap_or("Web Wallpaper")
+        .chars()
+        .take(64)
+        .collect::<String>();
+    let item = Wallpaper {
+        id,
+        title,
+        kind: Kind::Url,
+        path: None,
+        url: Some(url),
+        favorite: false,
+        width: 1920,
+        height: 1080,
+        fps: Some(60.0),
+        thumbnail: None,
+    };
+    Ok((vec![item], Vec::new()))
+}
+
 fn seed_example_items(existing_paths: &HashSet<String>) -> Option<(Vec<Wallpaper>, bool)> {
-    const EXAMPLES: [&str; 5] = [
+    const EXAMPLES: [&str; 11] = [
         "ronin_storm.hlsl",
         "void_singularity.hlsl",
         "koi_eclipse.hlsl",
         "kinetik_pulse.hlsl",
         "solar_aurora.hlsl",
+        "amber_ember.hlsl",
+        "cyber_rain.hlsl",
+        "ocean_biolum.hlsl",
+        "starfield_warp.hlsl",
+        "minimal_waves.hlsl",
+        "kinetik_constellation.html",
     ];
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let examples_dir = exe_dir.join("shaders").join("examples");
@@ -1692,7 +1820,9 @@ fn seed_example_items(existing_paths: &HashSet<String>) -> Option<(Vec<Wallpaper
         if existing_paths.contains(&path.to_string_lossy().to_ascii_lowercase()) {
             continue;
         }
-        if let Err(error) = read_hlsl(&path) {
+        if name.ends_with(".hlsl")
+            && let Err(error) = read_hlsl(&path)
+        {
             log_error(&format!(
                 "Skip invalid example shader {}: {error:#}",
                 path.display()
@@ -1754,6 +1884,7 @@ fn prepare_item_metadata(path: &Path, directory: &Path) -> Result<(Wallpaper, te
         title,
         kind,
         path: Some(path),
+        url: None,
         favorite: false,
         width: 3840,
         height: 2160,
@@ -1764,6 +1895,23 @@ fn prepare_item_metadata(path: &Path, directory: &Path) -> Result<(Wallpaper, te
 }
 
 fn prepare_item(path: &Path, directory: &Path) -> Result<Wallpaper> {
+    let kind = Kind::from_path(path)?;
+    if kind == Kind::Zip {
+        let id = format!(
+            "zip-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis())
+        );
+        return web::import_zip_wallpaper(path, &id, directory);
+    }
+    if kind == Kind::Html {
+        let (mut item, _thumb) = prepare_item_metadata(path, directory)?;
+        item.width = 1920;
+        item.height = 1080;
+        item.fps = Some(60.0);
+        return Ok(item);
+    }
     let (mut item, thumbnail) = prepare_item_metadata(path, directory)?;
     let source = item
         .path
@@ -1781,6 +1929,7 @@ fn prepare_item(path: &Path, directory: &Path) -> Result<Wallpaper> {
 enum LayerKind {
     Shader(Box<shader::DesktopShader>),
     Video(Box<video::DesktopVideo>, Option<f32>),
+    Web(Box<web::DesktopWeb>),
 }
 
 struct Layer {
@@ -1894,6 +2043,22 @@ impl Engine {
         lite: bool,
         shared_gpu: &mut Option<Arc<shader::Gpu>>,
     ) -> Result<(Layer, Option<proxy::Job>)> {
+        let window = shell::wallpaper_window(host, bounds)?;
+        shell::attach(&window, slot, bounds)?;
+
+        if item.kind.web() {
+            let desktop_web = web::DesktopWeb::new(window.0, bounds, item, config)?;
+            return Ok((
+                Layer {
+                    kind: LayerKind::Web(Box::new(desktop_web)),
+                    window,
+                    next_frame: Instant::now(),
+                    bounds,
+                },
+                None,
+            ));
+        }
+
         let raw_source = item.path.as_deref().context(if item.kind.shader() {
             "Wallpaper source file is unavailable"
         } else {
@@ -1901,11 +2066,6 @@ impl Engine {
         })?;
         let max_bytes = item.kind.shader().then_some(MAX_SHADER_BYTES);
         let source = validate_local_file(raw_source, max_bytes)?;
-
-        // Create and attach the hidden child window before constructing the
-        // DXGI/wgpu swapchain so DWM/DPI bounds are settled prior to surface init.
-        let window = shell::wallpaper_window(host, bounds)?;
-        shell::attach(&window, slot, bounds)?;
 
         let (kind, proxy_job) = if item.kind.shader() {
             let (desktop_shader, gpu) = shader::DesktopShader::new(
@@ -2006,6 +2166,12 @@ impl Engine {
             .any(|layer| matches!(layer.kind, LayerKind::Shader(_)))
     }
 
+    fn has_web(&self) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| matches!(layer.kind, LayerKind::Web(_)))
+    }
+
     fn layer_period(&self, layer: &Layer, config: &Config, scale: f32) -> Duration {
         let fps = match config.fps {
             Fps::Thirty => 30.0,
@@ -2013,6 +2179,7 @@ impl Engine {
             Fps::Auto => match layer.kind {
                 LayerKind::Shader(_) => 30.0,
                 LayerKind::Video(_, fps) => f64::from(fps.unwrap_or(30.0).clamp(1.0, 60.0)),
+                LayerKind::Web(_) => 4.0,
             },
         }
         .min(if self.lite { 30.0 } else { f64::INFINITY })
@@ -2041,6 +2208,7 @@ impl Engine {
                 Fps::Auto => match layer.kind {
                     LayerKind::Shader(_) => 30.0,
                     LayerKind::Video(_, fps) => f64::from(fps.unwrap_or(30.0).clamp(1.0, 60.0)),
+                    LayerKind::Web(_) => 4.0,
                 },
             }
             .min(if lite { 30.0 } else { f64::INFINITY })
@@ -2052,6 +2220,7 @@ impl Engine {
             match &mut layer.kind {
                 LayerKind::Shader(shader) => shader.draw(config, audio)?,
                 LayerKind::Video(video, _) => video.draw(config)?,
+                LayerKind::Web(web) => web.draw(config)?,
             }
         }
         Ok(drew)

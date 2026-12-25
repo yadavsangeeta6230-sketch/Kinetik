@@ -539,12 +539,14 @@ enum Filter {
     All,
     Videos,
     Shaders,
+    Web,
     Favorites,
 }
 
 enum Dialog {
     Rename { id: String, title: String },
     Remove { id: String, title: String },
+    AddUrl { url: String },
 }
 
 #[allow(dead_code)]
@@ -636,6 +638,12 @@ struct Studio {
     gain: f32,
     speed: f32,
     color: [u8; 3],
+    brightness: f32,
+    contrast: f32,
+    saturation: f32,
+    hue_shift: f32,
+    blur: f32,
+    vignette: f32,
     transparent: bool,
 }
 
@@ -694,6 +702,12 @@ impl Studio {
             gain: config.audio_gain,
             speed: config.shader_speed,
             color: config.shader_color,
+            brightness: config.brightness,
+            contrast: config.contrast,
+            saturation: config.saturation,
+            hue_shift: config.hue_shift,
+            blur: config.blur,
+            vignette: config.vignette,
             snapshot: Snapshot {
                 config,
                 ..Default::default()
@@ -914,7 +928,10 @@ impl Studio {
         let picker = if shaders {
             picker.add_filter("Shaders", &["wgsl", "hlsl"])
         } else {
-            picker.add_filter("Wallpapers", &["mp4", "webm", "mkv", "wgsl", "hlsl"])
+            picker.add_filter(
+                "All Wallpapers",
+                &["mp4", "webm", "mkv", "wgsl", "hlsl", "html", "htm", "zip"],
+            )
         };
         if let Some(paths) = picker.pick_files() {
             let paths: Vec<_> = paths
@@ -924,6 +941,62 @@ impl Studio {
             if !paths.is_empty() {
                 self.command(Command::Import(paths));
             }
+        }
+    }
+
+    fn pick_web_folder(&mut self) {
+        if self.importing {
+            return;
+        }
+        if let Some(folder) = rfd::FileDialog::new()
+            .set_title("Select interactive HTML/WebGL wallpaper folder")
+            .pick_folder()
+            && !folder.as_os_str().is_empty()
+        {
+            self.command(Command::ImportWebFolder(folder));
+        }
+    }
+
+    fn open_web_controls(&mut self, item: &Wallpaper) {
+        let target = if item.kind == kinetikwall_shared::Kind::Url {
+            match item.url.clone() {
+                Some(u) if u.starts_with("https://") => u,
+                _ => return self.external_error("Invalid wallpaper URL.".into()),
+            }
+        } else if let Some(path) = item.path.as_deref() {
+            let raw = kinetikwall_shared::regular_path(path)
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('%', "%25")
+                .replace(' ', "%20");
+            format!("file:///{raw}")
+        } else {
+            return self.external_error("Interactive wallpaper path is missing.".into());
+        };
+        let candidates = [
+            std::env::var_os("ProgramFiles(x86)")
+                .map(|p| PathBuf::from(p).join(r"Microsoft\Edge\Application\msedge.exe")),
+            std::env::var_os("ProgramFiles")
+                .map(|p| PathBuf::from(p).join(r"Microsoft\Edge\Application\msedge.exe")),
+            std::env::var_os("ProgramFiles")
+                .map(|p| PathBuf::from(p).join(r"Google\Chrome\Application\chrome.exe")),
+        ];
+        if let Some(browser) = candidates.into_iter().flatten().find(|p| p.is_file()) {
+            let profile = config_dir()
+                .map(|d| d.join("interactive-controls-profile"))
+                .unwrap_or_else(|_| std::env::temp_dir().join("kinetikwall-controls"));
+            let _ = fs::create_dir_all(&profile);
+            if let Err(err) = Process::new(browser)
+                .arg(format!("--app={target}"))
+                .arg(format!("--user-data-dir={}", profile.display()))
+                .arg("--window-size=1100,660")
+                .arg("--autoplay-policy=no-user-gesture-required")
+                .spawn()
+            {
+                self.external_error(err.to_string());
+            }
+        } else {
+            self.external_error("Microsoft Edge or Google Chrome is required for interactive controls.".into());
         }
     }
 
@@ -983,6 +1056,12 @@ impl Studio {
                         self.gain = config.audio_gain;
                         self.speed = config.shader_speed;
                         self.color = config.shader_color;
+                        self.brightness = config.brightness;
+                        self.contrast = config.contrast;
+                        self.saturation = config.saturation;
+                        self.hue_shift = config.hue_shift;
+                        self.blur = config.blur;
+                        self.vignette = config.vignette;
                     }
                     self.connected = true;
                     self.connection_error = None;
@@ -1080,7 +1159,9 @@ impl Studio {
             icon(
                 ui,
                 Rect::from_center_size(r.center(), Vec2::splat(30.0)),
-                if item.kind.shader() {
+                if item.kind.web() {
+                    "displays"
+                } else if item.kind.shader() {
                     "shaders"
                 } else {
                     "play"
@@ -1107,7 +1188,7 @@ impl Studio {
                 egui::RichText::new("Kinetik Wall")
                     .size(20.0)
                     .strong()
-                    .color(TEXT),
+                    .color(style::fg()),
             )
             .selectable(false),
         );
@@ -1148,7 +1229,7 @@ impl Studio {
                 Align2::LEFT_CENTER,
                 label,
                 12.5,
-                TEXT,
+                style::fg(),
             );
         }
         let button_width = 42.0;
@@ -1198,6 +1279,8 @@ impl eframe::App for Studio {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         if self.transparent {
             [0.0; 4]
+        } else if style::is_light() {
+            [241.0 / 255.0, 243.0 / 255.0, 246.0 / 255.0, 1.0]
         } else {
             [15.0 / 255.0, 12.0 / 255.0, 10.0 / 255.0, 1.0]
         }

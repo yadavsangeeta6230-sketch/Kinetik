@@ -151,10 +151,11 @@ foreach ($name in @("LICENSE", "THIRD-PARTY-NOTICES.txt")) {
     $baseFiles[$name] = (Resolve-Path -LiteralPath (Join-Path $root $name)).Path
 }
 
-$exampleShaders = @("ronin_storm", "void_singularity", "koi_eclipse", "kinetik_pulse", "solar_aurora")
+$exampleShaders = @("ronin_storm", "void_singularity", "koi_eclipse", "kinetik_pulse", "solar_aurora", "amber_ember", "cyber_rain", "ocean_biolum", "starfield_warp", "minimal_waves")
 foreach ($name in $exampleShaders) {
     $baseFiles["shaders\examples\$name.hlsl"] = (Resolve-Path -LiteralPath (Join-Path $root "assets\shaders\$name.hlsl")).Path
 }
+$baseFiles["shaders\examples\kinetik_constellation.html"] = (Resolve-Path -LiteralPath (Join-Path $root "assets\shaders\kinetik_constellation.html")).Path
 
 # Keep local source paths out of Rust panic messages in shipped executables,
 # and preserve static CRT linking (CARGO_ENCODED_RUSTFLAGS overrides .cargo/config.toml).
