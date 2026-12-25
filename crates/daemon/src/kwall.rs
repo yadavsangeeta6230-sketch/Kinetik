@@ -203,6 +203,16 @@ pub fn import_kwall_folder(folder: &Path, id: &str, thumb_dir: &Path) -> Result<
         .replace(['-', '_'], " ");
 
     fs::write(dest.join("shader.hlsl"), NATIVE_TEXTURE_FX_HLSL)?;
+    // Copy precompiled SPIR-V when shipped alongside the app so native packs work
+    // on DX12, Vulkan, and GL even when DXC is not installed on the user's PC.
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let bundled_spv = dir.join("shaders").join("kwall_fx.spv");
+        if bundled_spv.is_file() {
+            let _ = fs::copy(&bundled_spv, dest.join("shader.spv"));
+        }
+    }
     let manifest = KwallManifest {
         title: title.clone(),
         shader: "shader.hlsl".into(),

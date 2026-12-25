@@ -64,6 +64,7 @@ Source: "..\dist\KinetikWall-Release\tools\dxc\ThirdPartyNotices.txt"; DestDir: 
 #endif
 Source: "..\dist\KinetikWall-Release\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\KinetikWall-Release\shaders\kwall_fx.spv"; DestDir: "{app}\shaders"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\ronin_storm.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\*.spv"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion skipifsourcedoesntexist
 

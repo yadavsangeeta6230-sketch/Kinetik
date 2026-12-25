@@ -268,6 +268,25 @@ foreach ($name in $exampleShaders) {
     }
 }
 
+# Precompile the embedded native .kwall texture-shader template so imported packs
+# run at full speed on DX12, Vulkan, and GL even when DXC is not bundled.
+$kwallRs = Get-Content -Raw (Join-Path $root "crates\daemon\src\kwall.rs")
+if ($kwallRs -match '(?s)pub const NATIVE_TEXTURE_FX_HLSL: &str = r#"\r?\n(.*?)"#;') {
+    $kwallTmpHlsl = Join-Path ([System.IO.Path]::GetTempPath()) ("kinetikwall-kwall-" + [guid]::NewGuid().ToString("N") + ".hlsl")
+    $kwallSpvPath = Join-Path $stage "shaders\kwall_fx.spv"
+    try {
+        Set-Content -LiteralPath $kwallTmpHlsl -Value $Matches[1] -Encoding utf8
+        & $dxcExe -spirv -fvk-use-dx-layout -T ps_6_0 -E fs_main -Fo $kwallSpvPath $kwallTmpHlsl
+        if ($LASTEXITCODE -ne 0) {
+            throw "Native kwall SPIR-V precompilation failed (exit code $LASTEXITCODE)"
+        }
+    } finally {
+        Remove-Item -LiteralPath $kwallTmpHlsl -Force -ErrorAction SilentlyContinue
+    }
+} else {
+    throw "Could not extract NATIVE_TEXTURE_FX_HLSL from crates\daemon\src\kwall.rs"
+}
+
 $stageDxcDir = Join-Path $stage "tools\dxc"
 $builtWithoutDxc = $false
 
