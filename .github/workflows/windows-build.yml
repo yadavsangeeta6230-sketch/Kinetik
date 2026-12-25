@@ -83,5 +83,5 @@ jobs:
             gh release create "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" \
               artifact/KinetikWall-Setup.exe artifact/SHA256SUMS.txt \
               --title "Kinetik Wall ${{ github.ref_name }}" \
-              --notes "Windows 10/11 (x64) installer for **Kinetik Wall** by Kinetik Labs. Includes Light/Dark theme + 5 accent colors, custom global hotkey, playlist auto-rotation, 5 bundled interactive HLSL shaders (including \`kinetik_pulse\` and \`solar_aurora\`), and Kinetik Store rebrand. Verified via \`SHA256SUMS.txt\`."
+              --notes "Windows 10/11 (x64) installer for **Kinetik Wall** by Kinetik Labs. Features the new **Solar Sunset Fluid Motion Emblem** logo (app header, `.exe`, installer & tray) with matching Amber default accent, Light/Dark theme + 5 accent colors, custom global hotkey, playlist auto-rotation, 5 bundled interactive HLSL shaders, and Kinetik Store. Verified via \`SHA256SUMS.txt\`."
           fi

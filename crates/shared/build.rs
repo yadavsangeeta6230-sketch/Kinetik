@@ -1,12 +1,28 @@
 use std::{env, fs, io::Cursor, path::PathBuf};
 
-const PLATINUM: &str = r##"<defs>
-  <linearGradient id="platinum" x1="0" y1="0" x2="1" y2="1">
-    <stop stop-color="#F8FAFC"/>
-    <stop offset="1" stop-color="#CBD5E1"/>
+const BACKDROP: &str = r##"<defs>
+  <linearGradient id="fm-bg" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#1E293B"/>
+    <stop offset="0.55" stop-color="#131B2B"/>
+    <stop offset="1" stop-color="#0B111E"/>
   </linearGradient>
-</defs>"##;
-const ACCENT: &str = r##"<path d="M16.9 5.5 10.6 12l6.6 6.5" fill="none" stroke="#22D3EE" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>"##;
+  <radialGradient id="fm-glow" cx="50%" cy="50%" r="48%">
+    <stop offset="0" stop-color="#FBBF24" stop-opacity="0.30"/>
+    <stop offset="0.55" stop-color="#F43F5E" stop-opacity="0.16"/>
+    <stop offset="1" stop-color="#0B111E" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="fm-border" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#FDE68A" stop-opacity="0.50"/>
+    <stop offset="0.5" stop-color="#475569" stop-opacity="0.35"/>
+    <stop offset="1" stop-color="#FB7185" stop-opacity="0.50"/>
+  </linearGradient>
+  <clipPath id="fm-clip"><rect x="10" y="10" width="236" height="236" rx="54"/></clipPath>
+</defs>
+<g clip-path="url(#fm-clip)">
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#fm-bg)"/>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#fm-glow)"/>
+</g>
+<rect x="10" y="10" width="236" height="236" rx="54" fill="none" stroke="url(#fm-border)" stroke-width="3"/>"##;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let brand = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../../assets/brand");
@@ -15,27 +31,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mark = fs::read_to_string(source)?;
     let start = mark.find('>').ok_or("Missing SVG root")? + 1;
     let end = mark.rfind("</svg>").ok_or("Missing SVG end tag")?;
-    let source_paths = mark[start..end].trim();
-    let platinum_paths = source_paths.replace("#F8FAFC", "url(#platinum)");
-    let badge = r##"<rect x=".55" y=".55" width="22.9" height="22.9" rx="5.25" fill="#0D1017" stroke="#334155" stroke-width=".75"/>
-<rect x="1.25" y="1.25" width="21.5" height="21.5" rx="4.6" fill="none" stroke="#1E293B" stroke-width=".5"/>"##;
+    let inner = mark[start..end].trim();
+
     let app_svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-{PLATINUM}{badge}<g>{platinum_paths}{ACCENT}</g></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+{BACKDROP}
+{inner}
+</svg>"#
     );
     let app_tree = resvg::usvg::Tree::from_str(&app_svg, &resvg::usvg::Options::default())?;
-    let tray_outline = source_paths
-        .replace("#F8FAFC", "#0D1017")
-        .replace("stroke-width=\"2.1\"", "stroke-width=\"3.5\"");
+
     let tray_svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-{PLATINUM}<g>{tray_outline}{platinum_paths}{ACCENT}</g></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+{inner}
+</svg>"#
     );
     let tray_tree = resvg::usvg::Tree::from_str(&tray_svg, &resvg::usvg::Options::default())?;
 
     let render = |tree: &resvg::usvg::Tree, size| -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).ok_or("Invalid icon size")?;
-        let scale = size as f32 / 24.0;
+        let scale = size as f32 / 256.0;
         resvg::render(
             tree,
             resvg::tiny_skia::Transform::from_scale(scale, scale),

@@ -1,4 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-  <path d="M7.2 5.2v13.6M16.9 5.5 10.6 12l6.6 6.5"
-    fill="none" stroke="#F8FAFC" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="fm-rib-a" x1="48" y1="210" x2="206" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FDE68A"/>
+      <stop offset="0.38" stop-color="#FBBF24"/>
+      <stop offset="0.72" stop-color="#F97316"/>
+      <stop offset="1" stop-color="#F43F5E"/>
+    </linearGradient>
+    <linearGradient id="fm-rib-b" x1="56" y1="42" x2="204" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FCD34D"/>
+      <stop offset="0.45" stop-color="#FB923C"/>
+      <stop offset="0.8" stop-color="#E11D48"/>
+      <stop offset="1" stop-color="#FB7185"/>
+    </linearGradient>
+    <linearGradient id="fm-rib-dark" x1="60" y1="190" x2="180" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#78350F"/>
+      <stop offset="0.55" stop-color="#9A3412"/>
+      <stop offset="1" stop-color="#881337"/>
+    </linearGradient>
+    <linearGradient id="fm-sheen" x1="48" y1="42" x2="208" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.82"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.6"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path d="M58 68 C78 38, 118 42, 110 88 C105 118, 92 136, 78 164 C62 196, 86 222, 116 196 C140 176, 152 146, 166 112"
+          stroke="url(#fm-rib-dark)" stroke-width="26" stroke-linecap="round" fill="none" opacity="0.92"/>
+    <path d="M132 138 C162 162, 198 182, 184 206 C172 224, 144 214, 128 190"
+          stroke="url(#fm-rib-dark)" stroke-width="22" stroke-linecap="round" fill="none" opacity="0.88"/>
+    <path d="M62 70 C82 36, 118 48, 108 94 C100 128, 126 146, 158 172 C180 190, 196 206, 182 214 C166 222, 144 202, 124 170 C102 136, 84 102, 66 84"
+          stroke="url(#fm-rib-b)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M64 68 C82 40, 112 52, 104 92 C98 122, 120 142, 152 168 C170 182, 184 198, 178 206"
+          stroke="url(#fm-sheen)" stroke-width="3.4" stroke-linecap="round" fill="none" opacity="0.82"/>
+    <path d="M84 198 C68 180, 96 152, 128 128 C162 102, 200 84, 188 58"
+          stroke="#0B0F19" stroke-width="30" stroke-linecap="round" fill="none" opacity="0.38"/>
+    <path d="M114 204 C82 222, 60 200, 76 172 C92 144, 134 114, 168 92 C192 76, 206 54, 184 46 C160 38, 134 62, 118 98"
+          stroke="url(#fm-rib-a)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M108 198 C82 212, 68 194, 82 172 C98 148, 138 118, 170 96 C190 82, 198 64, 186 54"
+          stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.72"/>
+    <path d="M180 48 C158 44, 136 66, 122 96"
+          stroke="url(#fm-sheen)" stroke-width="2.8" stroke-linecap="round" fill="none" opacity="0.72"/>
+  </g>
 </svg>

@@ -13,7 +13,7 @@ pub const ACCENT: Color32 = Color32::from_rgb(34, 211, 238);
 const HOVER: Color32 = Color32::from_rgba_premultiplied(16, 28, 36, 24);
 
 static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
-static ACCENT_ID: AtomicU8 = AtomicU8::new(0);
+static ACCENT_ID: AtomicU8 = AtomicU8::new(2);
 
 fn current_accent() -> AccentColor {
     match ACCENT_ID.load(Ordering::Relaxed) {
@@ -46,7 +46,7 @@ pub fn style(ctx: &egui::Context) {
             .insert(0, "Segoe UI".into());
         ctx.set_fonts(fonts);
     }
-    apply(ctx, ThemeMode::Dark, AccentColor::Cyan);
+    apply(ctx, ThemeMode::Dark, AccentColor::Amber);
 }
 
 pub fn apply_if_changed(ctx: &egui::Context, theme: ThemeMode, accent: AccentColor) {

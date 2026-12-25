@@ -57,9 +57,9 @@ impl ThemeMode {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum AccentColor {
-    #[default]
     Cyan,
     Emerald,
+    #[default]
     Amber,
     Purple,
     Rose,
@@ -321,7 +321,7 @@ impl Default for Config {
             diagnostics_enabled: false,
             diagnostics_prompt_shown: true,
             theme: ThemeMode::Dark,
-            accent: AccentColor::Cyan,
+            accent: AccentColor::Amber,
             auto_rotate_minutes: 0,
             hotkey_preset: HotkeyPreset::CtrlAltRight,
         }
