@@ -116,15 +116,6 @@ fn extract_data_uri(source: &str, key: &str) -> Option<(String, String)> {
     None
 }
 
-fn generate_fallback_thumb(photo_bytes: &[u8], id: &str, thumb_dir: &Path) -> Option<PathBuf> {
-    let _ = fs::create_dir_all(thumb_dir);
-    let img = image::load_from_memory(photo_bytes).ok()?;
-    let thumb = img.resize(640, 360, image::imageops::FilterType::Triangle);
-    let dst = thumb_dir.join(format!("{id}.png"));
-    thumb.save_with_format(&dst, image::ImageFormat::Png).ok()?;
-    Some(dst)
-}
-
 /// Converts a local `data.js` texture-shader folder (or imports an existing native
 /// `.kwall` folder) into a pure-native GPU wallpaper pack under
 /// `%LOCALAPPDATA%\KinetikWall\native-packs\<id>\`. Zero browser engine ever runs!
@@ -151,7 +142,13 @@ pub fn import_kwall_folder(folder: &Path, id: &str, thumb_dir: &Path) -> Result<
         if let Some(aux) = &manifest.aux {
             fs::copy(folder.join(aux), dest.join(aux))?;
         }
-        let thumb = copy_preview(folder, id, thumb_dir).or_else(|| generate_fallback_thumb(&photo_bytes, id, thumb_dir));
+        let thumb = copy_preview(folder, id, thumb_dir).or_else(|| {
+            manifest
+                .photo
+                .as_ref()
+                .and_then(|p| fs::read(dest.join(p)).ok())
+                .and_then(|b| generate_fallback_thumb(&b, id, thumb_dir))
+        });
         return Ok(Wallpaper {
             id: id.to_string(),
             title: manifest.title,
