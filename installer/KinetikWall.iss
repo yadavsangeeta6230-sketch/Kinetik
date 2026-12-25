@@ -1,5 +1,5 @@
 #define AppName "Kinetik Wall"
-#define AppVersion "1.2.2"
+#define AppVersion "1.1.1"
 #define AppPublisher "Kinetik Labs"
 
 [Setup]
