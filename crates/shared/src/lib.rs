@@ -276,7 +276,7 @@ pub struct Config {
     #[serde(default)]
     pub seeded_examples: bool,
     /// Automatically check, download, and install verified updates on Studio launch.
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub auto_update: bool,
     /// Opt-in anonymous crash reporting and daily hardware summary (default off).
     #[serde(default)]
@@ -298,6 +298,10 @@ pub struct Config {
     pub hotkey_preset: HotkeyPreset,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -317,7 +321,7 @@ impl Default for Config {
             pause_fullscreen: true,
             pause_battery: true,
             seeded_examples: false,
-            auto_update: false,
+            auto_update: true,
             diagnostics_enabled: false,
             diagnostics_prompt_shown: true,
             theme: ThemeMode::Dark,

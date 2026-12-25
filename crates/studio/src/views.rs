@@ -1142,6 +1142,74 @@ impl Studio {
                 }
             });
         });
+        group(ui, "Updates", |ui| {
+            let auto_update = self.snapshot.config.auto_update;
+            if setting(
+                ui,
+                "Check & install updates automatically on launch",
+                auto_update,
+            ) {
+                self.command(Command::SetAutoUpdate(!auto_update));
+            }
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "Installed version: v{}",
+                    kinetikwall_shared::updater::CURRENT_VERSION
+                ));
+                let busy = matches!(
+                    self.update_state,
+                    UpdateState::Checking
+                        | UpdateState::Downloading { .. }
+                        | UpdateState::Installing { .. }
+                );
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Check for updates"))
+                    .clicked()
+                {
+                    self.trigger_update_check(true, self.snapshot.config.auto_update);
+                }
+            });
+            match &self.update_state {
+                UpdateState::Idle => {}
+                UpdateState::Checking => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking GitHub releases for updates...");
+                    });
+                }
+                UpdateState::Downloading {
+                    version,
+                    downloaded,
+                    total,
+                } => {
+                    let fraction = if *total > 0 {
+                        (*downloaded as f32 / *total as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    ui.label(format!(
+                        "Downloading v{version} ({:.1} / {:.1} MiB)...",
+                        *downloaded as f64 / (1024.0 * 1024.0),
+                        (*total).max(1) as f64 / (1024.0 * 1024.0),
+                    ));
+                    ui.add(egui::ProgressBar::new(fraction).show_percentage());
+                }
+                UpdateState::Installing { version } => {
+                    ui.label(format!("Installing verified update v{version}..."));
+                }
+                UpdateState::UpToDate => {
+                    ui.label("You are running the latest Kinetik Wall release.");
+                }
+                UpdateState::PortableAvailable { version } => {
+                    ui.label(format!(
+                        "Update v{version} is available on GitHub (run KinetikWall-Setup.exe to upgrade portable builds)."
+                    ));
+                }
+                UpdateState::Failed(message) => {
+                    ui.colored_label(Color32::from_rgb(245, 130, 130), message);
+                }
+            }
+        });
         group(ui, "About Kinetik Wall", |ui| {
             ui.label(
                 RichText::new(format!(
@@ -1151,7 +1219,7 @@ impl Studio {
                 .color(TEXT),
             );
             ui.label(
-                RichText::new("Native live wallpapers for Windows. Updates and cloud catalog are disabled in this local build.")
+                RichText::new("Native live wallpapers for Windows. Signed GitHub updates verified with SHA-256.")
                     .color(MUTED),
             );
         });

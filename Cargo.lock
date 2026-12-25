@@ -2080,7 +2080,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "kinetikwall-daemon"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2102,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "kinetikwall-shared"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "ico",
@@ -2116,7 +2116,7 @@ dependencies = [
 
 [[package]]
 name = "kinetikwall-studio"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "bytemuck",

@@ -1,5 +1,5 @@
 #define AppName "Kinetik Wall"
-#define AppVersion "1.3.0"
+#define AppVersion "1.4.0"
 #define AppPublisher "Kinetik Labs"
 
 [Setup]
@@ -9,10 +9,13 @@ AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\KinetikWall
 DefaultGroupName=Kinetik Wall
-DisableProgramGroupPage=yes
-DisableWelcomePage=yes
-DisableReadyMemo=yes
-DisableDirPage=yes
+DisableProgramGroupPage=no
+DisableWelcomePage=no
+DisableReadyMemo=no
+DisableDirPage=no
+UsePreviousAppDir=yes
+DirExistsWarning=auto
+AllowNoIcons=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
