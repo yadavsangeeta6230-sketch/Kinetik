@@ -384,14 +384,27 @@ fn client_dimensions(hwnd: HWND, fallback: Bounds) -> (u32, u32) {
 fn surface_render_size(
     width: u32,
     height: u32,
-    _backend: Backend,
-    _lite: bool,
+    backend: Backend,
+    lite: bool,
     max_dim: u32,
 ) -> (u32, u32) {
     let max_dim = max_dim.max(1);
-    // Always render shaders at full native monitor resolution (clamped only to
-    // the GPU's hardware texture limit) so 1080p/1440p/4K displays stay crisp.
-    (width.clamp(1, max_dim), height.clamp(1, max_dim))
+    let w = width.clamp(1, max_dim);
+    let h = height.clamp(1, max_dim);
+    // When full-resolution mode is active (lite == false), render at native
+    // monitor resolution clamped only to the GPU hardware limit.
+    if backend != Backend::Dx12 || !lite {
+        return (w, h);
+    }
+    let (max_w, max_h) = (1280u32.min(max_dim), 720u32.min(max_dim));
+    if w <= max_w && h <= max_h {
+        return (w, h);
+    }
+    let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
+    (
+        ((w as f64 * scale).round() as u32).clamp(1, max_dim),
+        ((h as f64 * scale).round() as u32).clamp(1, max_dim),
+    )
 }
 
 impl DesktopShader {
@@ -438,11 +451,7 @@ impl DesktopShader {
                 }
             }
         }
-        let effective_lite = lite
-            || matches!(
-                info.device_type,
-                DeviceType::IntegratedGpu | DeviceType::Cpu | DeviceType::VirtualGpu
-            );
+        let effective_lite = lite;
         let max_dim = gpu.device.limits().max_texture_dimension_2d;
         let (client_w, client_h) = client_dimensions(hwnd_raw, bounds);
         let (render_w, render_h) =

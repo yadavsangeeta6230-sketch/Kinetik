@@ -491,7 +491,13 @@ pub fn icon(ui: &Ui, r: Rect, name: &str) {
 
 pub fn drag_region(ui: &mut Ui, r: Rect) {
     let drag = ui.interact(r, ui.scope_id().with("caption"), Sense::click_and_drag());
-    if drag.drag_started() {
+    if drag.double_clicked() {
+        let maximized = ui
+            .ctx()
+            .input(|i| i.viewport().maximized.unwrap_or(false));
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    } else if drag.drag_started() {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
 }

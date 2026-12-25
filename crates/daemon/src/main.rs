@@ -1250,6 +1250,11 @@ impl Daemon {
                 self.last_rotate = Instant::now();
                 None
             }
+            Command::SetFullResolution(value) => {
+                config.full_resolution = value;
+                rebuild = true;
+                None
+            }
             Command::ClearAssignment(value) => {
                 rebuild = config.assignments.remove(&value).is_some();
                 None
@@ -1903,15 +1908,20 @@ impl Engine {
         shell::attach(&window, slot, bounds)?;
 
         let (kind, proxy_job) = if item.kind.shader() {
-            let (desktop_shader, gpu) =
-                shader::DesktopShader::new(shared_gpu.as_ref(), window.0, bounds, item, lite)?;
+            let (desktop_shader, gpu) = shader::DesktopShader::new(
+                shared_gpu.as_ref(),
+                window.0,
+                bounds,
+                item,
+                lite && !config.full_resolution,
+            )?;
             if shared_gpu.is_none() {
                 *shared_gpu = Some(gpu);
             }
             (LayerKind::Shader(Box::new(desktop_shader)), None)
         } else {
-            // Weak GPUs get a lower proxy ceiling so decode stays cheap.
-            let (plan_w, plan_h) = if lite {
+            // Weak GPUs only cap proxies to 720p when full-resolution mode is turned off.
+            let (plan_w, plan_h) = if lite && !config.full_resolution {
                 proxy::fit_bounds(bounds.width, bounds.height, 1280, 720)
             } else {
                 (bounds.width, bounds.height)

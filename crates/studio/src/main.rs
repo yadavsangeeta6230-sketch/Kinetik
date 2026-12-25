@@ -353,7 +353,8 @@ fn build_native_options(transparent: bool, backends: wgpu::Backends) -> eframe::
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 680.0])
-            .with_resizable(false)
+            .with_min_inner_size([960.0, 600.0])
+            .with_resizable(true)
             .with_maximize_button(false)
             .with_decorations(false)
             .with_transparent(transparent)
@@ -1151,22 +1152,34 @@ impl Studio {
             );
         }
         let button_width = 42.0;
+        let maximized = ui
+            .ctx()
+            .input(|i| i.viewport().maximized.unwrap_or(false));
         style::drag_region(
             ui,
             rect(
                 r.left(),
                 r.top(),
-                r.width() - button_width * 2.0 - 4.0,
+                r.width() - button_width * 3.0 - 4.0,
                 r.height(),
             ),
         );
         let chrome = [
             ("win_minimize", "Minimize", ViewportCommand::Minimized(true)),
+            (
+                if maximized {
+                    "win_restore"
+                } else {
+                    "win_maximize"
+                },
+                if maximized { "Restore" } else { "Maximize" },
+                ViewportCommand::Maximized(!maximized),
+            ),
             ("win_close", "Close Studio", ViewportCommand::Close),
         ];
         for (i, (symbol, tip, command)) in chrome.into_iter().enumerate() {
             let r = rect(
-                r.right() - (2 - i) as f32 * button_width,
+                r.right() - (3 - i) as f32 * button_width,
                 r.top() + 2.0,
                 button_width,
                 r.height() - 4.0,
@@ -1186,7 +1199,7 @@ impl eframe::App for Studio {
         if self.transparent {
             [0.0; 4]
         } else {
-            [16.0 / 255.0, 17.0 / 255.0, 28.0 / 255.0, 1.0]
+            [15.0 / 255.0, 12.0 / 255.0, 10.0 / 255.0, 1.0]
         }
     }
 

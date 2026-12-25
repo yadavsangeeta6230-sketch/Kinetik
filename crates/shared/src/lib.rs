@@ -296,6 +296,9 @@ pub struct Config {
     /// Global shortcut used to advance to the next wallpaper.
     #[serde(default)]
     pub hotkey_preset: HotkeyPreset,
+    /// Disable the 720p cap on integrated/low-power GPUs and render at full native monitor resolution.
+    #[serde(default = "default_true")]
+    pub full_resolution: bool,
 }
 
 fn default_true() -> bool {
@@ -328,6 +331,7 @@ impl Default for Config {
             accent: AccentColor::Amber,
             auto_rotate_minutes: 0,
             hotkey_preset: HotkeyPreset::CtrlAltRight,
+            full_resolution: true,
         }
     }
 }
@@ -1148,6 +1152,7 @@ pub enum Command {
     SetTheme(ThemeMode),
     SetAccent(AccentColor),
     SetAutoRotate(u32),
+    SetFullResolution(bool),
     SetFullscreenPause(bool),
     SetBatteryPause(bool),
     SetAutoUpdate(bool),

@@ -1015,6 +1015,22 @@ impl Studio {
                 ui.label(RichText::new(&self.remote_flags.banner_text).color(TEXT));
             });
         }
+        group(ui, "Quality & resolution", |ui| {
+            let full_res = self.snapshot.config.full_resolution;
+            if setting(
+                ui,
+                "Always use full native resolution (no 720p cap)",
+                full_res,
+            ) {
+                self.command(Command::SetFullResolution(!full_res));
+            }
+            ui.label(
+                RichText::new(
+                    "ON keeps videos and shaders sharp at your monitor's native 1080p/1440p/4K resolution. Turn OFF on low-power GPUs to save resources.",
+                )
+                .color(MUTED),
+            );
+        });
         group(ui, "Appearance", |ui| {
             let current_theme = self.snapshot.config.theme;
             ui.horizontal(|ui| {
