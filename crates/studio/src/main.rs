@@ -516,7 +516,7 @@ enum Page {
 impl Page {
     const ITEMS: [(Self, &'static str, &'static str); 5] = [
         (Self::Library, "Library", "library"),
-        (Self::Discover, "Discover", "search"),
+        (Self::Discover, "Kinetik Store", "search"),
         (Self::Shaders, "HLSL Shaders", "shaders"),
         (Self::Audio, "Audio Reactive", "audio"),
         (Self::Displays, "Displays", "displays"),
@@ -1340,6 +1340,11 @@ impl eframe::App for Studio {
         let content = Rect::from_min_max(
             pos2(nav.right(), nav.top()),
             pos2(inspector.left(), root.bottom()),
+        );
+        style::apply_if_changed(
+            ui.ctx(),
+            self.snapshot.config.theme,
+            self.snapshot.config.accent,
         );
         style::background(ui.painter(), root, nav, inspector, header);
         self.header(&mut child(ui, header, "header"), header);

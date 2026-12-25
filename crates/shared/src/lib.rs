@@ -38,6 +38,101 @@ const REMOVED_STARTER_WALLPAPERS: [&str; 8] = [
 ];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    pub const ALL: [Self; 2] = [Self::Dark, Self::Light];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum AccentColor {
+    #[default]
+    Cyan,
+    Emerald,
+    Amber,
+    Purple,
+    Rose,
+}
+
+impl AccentColor {
+    pub const ALL: [Self; 5] = [
+        Self::Cyan,
+        Self::Emerald,
+        Self::Amber,
+        Self::Purple,
+        Self::Rose,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cyan => "Cyan",
+            Self::Emerald => "Emerald",
+            Self::Amber => "Amber",
+            Self::Purple => "Purple",
+            Self::Rose => "Rose",
+        }
+    }
+
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Self::Cyan => [34, 211, 238],
+            Self::Emerald => [16, 185, 129],
+            Self::Amber => [245, 158, 11],
+            Self::Purple => [168, 85, 247],
+            Self::Rose => [244, 63, 94],
+        }
+    }
+
+    pub fn gradient(self) -> ([u8; 3], [u8; 3]) {
+        match self {
+            Self::Cyan => ([34, 184, 212], [8, 127, 160]),
+            Self::Emerald => ([16, 185, 129], [5, 122, 85]),
+            Self::Amber => ([245, 158, 11], [180, 83, 9]),
+            Self::Purple => ([156, 90, 255], [96, 46, 178]),
+            Self::Rose => ([244, 63, 94], [190, 18, 60]),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum HotkeyPreset {
+    #[default]
+    CtrlAltRight,
+    CtrlAltN,
+    CtrlShiftRight,
+    CtrlShiftW,
+}
+
+impl HotkeyPreset {
+    pub const ALL: [Self; 4] = [
+        Self::CtrlAltRight,
+        Self::CtrlAltN,
+        Self::CtrlShiftRight,
+        Self::CtrlShiftW,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CtrlAltRight => "Ctrl + Alt + Right",
+            Self::CtrlAltN => "Ctrl + Alt + N",
+            Self::CtrlShiftRight => "Ctrl + Shift + Right",
+            Self::CtrlShiftW => "Ctrl + Shift + W",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Fps {
     #[default]
     Auto,
@@ -189,6 +284,18 @@ pub struct Config {
     /// Whether the one-time Studio diagnostics consent prompt has been answered.
     #[serde(default)]
     pub diagnostics_prompt_shown: bool,
+    /// Studio appearance mode (Dark or Light).
+    #[serde(default)]
+    pub theme: ThemeMode,
+    /// Studio accent color swatch.
+    #[serde(default)]
+    pub accent: AccentColor,
+    /// Automatically cycle to the next wallpaper every N minutes (0 = off).
+    #[serde(default)]
+    pub auto_rotate_minutes: u32,
+    /// Global shortcut used to advance to the next wallpaper.
+    #[serde(default)]
+    pub hotkey_preset: HotkeyPreset,
 }
 
 fn default_true() -> bool {
@@ -217,6 +324,10 @@ impl Default for Config {
             auto_update: false,
             diagnostics_enabled: false,
             diagnostics_prompt_shown: true,
+            theme: ThemeMode::Dark,
+            accent: AccentColor::Cyan,
+            auto_rotate_minutes: 0,
+            hotkey_preset: HotkeyPreset::CtrlAltRight,
         }
     }
 }
@@ -1033,6 +1144,10 @@ pub enum Command {
     SetShaderColor([u8; 3]),
     SetStartup(bool),
     SetHotkey(bool),
+    SetHotkeyPreset(HotkeyPreset),
+    SetTheme(ThemeMode),
+    SetAccent(AccentColor),
+    SetAutoRotate(u32),
     SetFullscreenPause(bool),
     SetBatteryPause(bool),
     SetAutoUpdate(bool),

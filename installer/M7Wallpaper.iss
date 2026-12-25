@@ -1,5 +1,5 @@
 #define AppName "Kinetik Wall"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppPublisher "Kinetik Labs"
 
 [Setup]
@@ -54,6 +54,8 @@ Source: "..\dist\M7Wallpaper-Release\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}";
 Source: "..\dist\M7Wallpaper-Release\shaders\examples\ronin_storm.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\M7Wallpaper-Release\shaders\examples\void_singularity.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\M7Wallpaper-Release\shaders\examples\koi_eclipse.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\M7Wallpaper-Release\shaders\examples\kinetik_pulse.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
+Source: "..\dist\M7Wallpaper-Release\shaders\examples\solar_aurora.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\M7Wallpaper-Release\shaders\examples\*.spv"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]

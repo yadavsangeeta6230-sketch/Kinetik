@@ -26,8 +26,8 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use m7wall_shared::{
-    ALL_DISPLAYS, CatalogDownloadEntry, CatalogDownloadState, Command, Config, Display, Fps, Kind,
-    RESUME_MESSAGE, Reply, Scaling, Snapshot, Wallpaper, append_log, catalog,
+    ALL_DISPLAYS, CatalogDownloadEntry, CatalogDownloadState, Command, Config, Display, Fps,
+    HotkeyPreset, Kind, RESUME_MESSAGE, Reply, Scaling, Snapshot, Wallpaper, append_log, catalog,
     catalog_item_in_library, config_dir, config_path, displays, dpi_awareness, listen,
     read_message, send, set_startup,
     shaders::{MAX_SHADER_BYTES, read_hlsl},
@@ -45,7 +45,8 @@ use windows::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, WPARAM},
     UI::{
         Input::KeyboardAndMouse::{
-            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_RIGHT,
+            HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey,
+            UnregisterHotKey, VK_N, VK_RIGHT, VK_W,
         },
         WindowsAndMessaging::*,
     },
@@ -225,6 +226,8 @@ fn run() -> Result<()> {
         "ronin_storm.hlsl",
         "void_singularity.hlsl",
         "koi_eclipse.hlsl",
+        "kinetik_pulse.hlsl",
+        "solar_aurora.hlsl",
     ];
     let has_all_bundled = bundled_names.iter().all(|target| {
         config.library.iter().any(|item| {
@@ -590,6 +593,8 @@ struct Daemon {
     legacy_shell_request: bool,
     hwnd: HWND,
     hotkey_registered: bool,
+    registered_preset: HotkeyPreset,
+    last_rotate: Instant,
     startup: bool,
     proxy_tx: mpsc::Sender<proxy::Job>,
     proxy_paused: Arc<AtomicBool>,
@@ -626,6 +631,8 @@ impl Daemon {
             legacy_shell_request: false,
             hwnd,
             hotkey_registered: false,
+            registered_preset: config.hotkey_preset,
+            last_rotate: Instant::now(),
             startup: false,
             proxy_tx,
             proxy_paused,
@@ -875,6 +882,17 @@ impl Daemon {
                 }
             }
         }
+        if self.config.auto_rotate_minutes > 0
+            && !self.config.paused
+            && !hold
+            && self.config.library.len() > 1
+            && now.saturating_duration_since(self.last_rotate)
+                >= Duration::from_secs(u64::from(self.config.auto_rotate_minutes) * 60)
+        {
+            self.last_rotate = now;
+            let _ = self.apply(Command::Next);
+            return;
+        }
         let Some(engine) = &mut self.engine else {
             return;
         };
@@ -942,22 +960,25 @@ impl Daemon {
     }
 
     fn update_hotkey(&mut self) {
+        let (mods, vk) = hotkey_spec(self.config.hotkey_preset);
         // SAFETY: Hotkey changes run on this window's owning thread.
         unsafe {
-            if self.config.hotkey && !self.hotkey_registered {
-                self.hotkey_registered = RegisterHotKey(
-                    Some(self.hwnd),
-                    HOTKEY,
-                    MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                    u32::from(VK_RIGHT.0),
-                )
-                .is_ok();
-                if !self.hotkey_registered {
-                    log_error("Could not register Ctrl+Alt+Right; another application may own it.");
-                }
-            } else if !self.config.hotkey && self.hotkey_registered {
+            if self.hotkey_registered
+                && (!self.config.hotkey || self.registered_preset != self.config.hotkey_preset)
+            {
                 let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY);
                 self.hotkey_registered = false;
+            }
+            if self.config.hotkey && !self.hotkey_registered {
+                self.hotkey_registered =
+                    RegisterHotKey(Some(self.hwnd), HOTKEY, mods, vk).is_ok();
+                self.registered_preset = self.config.hotkey_preset;
+                if !self.hotkey_registered {
+                    log_error(&format!(
+                        "Could not register {}; another application may own it.",
+                        self.config.hotkey_preset.label()
+                    ));
+                }
             }
         }
     }
@@ -1185,19 +1206,47 @@ impl Daemon {
             }
             Command::SetHotkey(value) => {
                 if value && !self.hotkey_registered {
+                    let (mods, vk) = hotkey_spec(config.hotkey_preset);
                     // SAFETY: This daemon owns and dispatches the window.
-                    unsafe {
-                        RegisterHotKey(
-                            Some(self.hwnd),
-                            HOTKEY,
-                            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                            u32::from(VK_RIGHT.0),
-                        )
-                    }
-                    .context("Ctrl+Alt+Right is unavailable")?;
+                    unsafe { RegisterHotKey(Some(self.hwnd), HOTKEY, mods, vk) }.with_context(
+                        || format!("{} is unavailable", config.hotkey_preset.label()),
+                    )?;
                     hotkey_added = true;
                 }
                 config.hotkey = value;
+                None
+            }
+            Command::SetHotkeyPreset(preset) => {
+                let previous = self.registered_preset;
+                if config.hotkey && previous != preset {
+                    // SAFETY: This daemon owns and dispatches the window.
+                    unsafe {
+                        let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY);
+                        let (mods, vk) = hotkey_spec(preset);
+                        if let Err(err) = RegisterHotKey(Some(self.hwnd), HOTKEY, mods, vk) {
+                            let (pm, pvk) = hotkey_spec(previous);
+                            let _ = RegisterHotKey(Some(self.hwnd), HOTKEY, pm, pvk);
+                            return Err(err)
+                                .with_context(|| format!("{} is unavailable", preset.label()));
+                        }
+                    }
+                    self.registered_preset = preset;
+                    self.hotkey_registered = true;
+                }
+                config.hotkey_preset = preset;
+                None
+            }
+            Command::SetTheme(value) => {
+                config.theme = value;
+                None
+            }
+            Command::SetAccent(value) => {
+                config.accent = value;
+                None
+            }
+            Command::SetAutoRotate(minutes) => {
+                config.auto_rotate_minutes = minutes.min(240);
+                self.last_rotate = Instant::now();
                 None
             }
             Command::ClearAssignment(value) => {
@@ -1580,11 +1629,27 @@ fn import_files(paths: Vec<PathBuf>) -> Result<(Vec<Wallpaper>, Vec<String>)> {
     Ok((items, errors))
 }
 
+fn hotkey_spec(preset: HotkeyPreset) -> (HOT_KEY_MODIFIERS, u32) {
+    match preset {
+        HotkeyPreset::CtrlAltRight => {
+            (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(VK_RIGHT.0))
+        }
+        HotkeyPreset::CtrlAltN => (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(VK_N.0)),
+        HotkeyPreset::CtrlShiftRight => (
+            MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+            u32::from(VK_RIGHT.0),
+        ),
+        HotkeyPreset::CtrlShiftW => (MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, u32::from(VK_W.0)),
+    }
+}
+
 fn seed_example_items(existing_paths: &HashSet<String>) -> Option<(Vec<Wallpaper>, bool)> {
-    const EXAMPLES: [&str; 3] = [
+    const EXAMPLES: [&str; 5] = [
         "ronin_storm.hlsl",
         "void_singularity.hlsl",
         "koi_eclipse.hlsl",
+        "kinetik_pulse.hlsl",
+        "solar_aurora.hlsl",
     ];
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let examples_dir = exe_dir.join("shaders").join("examples");

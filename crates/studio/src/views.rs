@@ -5,8 +5,8 @@ use eframe::egui::{
     Slider, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
 use m7wall_shared::{
-    CatalogDownloadState, Command, Fps, Scaling, Wallpaper, catalog, catalog_item_in_library,
-    config_dir, system_executable, validate_local_file,
+    AccentColor, CatalogDownloadState, Command, Fps, HotkeyPreset, Scaling, ThemeMode, Wallpaper,
+    catalog, catalog_item_in_library, config_dir, system_executable, validate_local_file,
 };
 
 use crate::{
@@ -72,7 +72,7 @@ impl Studio {
             ui.painter(),
             pos2(x + 124.0, top_y + 17.0),
             Align2::LEFT_CENTER,
-            "Curated wallpapers — verified with SHA-256 before importing",
+            "Kinetik Store — curated live wallpapers verified with SHA-256",
             12.0,
             MUTED,
         );
@@ -97,19 +97,19 @@ impl Studio {
                 }
                 if self.catalog_loading && self.catalog_items.is_empty() {
                     ui.add_space(22.0);
-                    ui.label(RichText::new("Loading Discover catalog…").color(MUTED));
+                    ui.label(RichText::new("Loading Kinetik Store…").color(MUTED));
                     return;
                 }
                 if self.catalog_items.is_empty() {
                     ui.add_space(22.0);
                     ui.label(
-                        RichText::new("No wallpapers published yet.")
+                        RichText::new("Kinetik Store is offline in this local build.")
                             .size(16.0)
                             .color(TEXT),
                     );
                     ui.label(
                         RichText::new(
-                            "Publish wallpapers from your admin panel to show them here.",
+                            "Connect your own catalog server anytime, or import local videos and shaders from Library.",
                         )
                         .color(MUTED),
                     );
@@ -1015,15 +1015,97 @@ impl Studio {
                 ui.label(RichText::new(&self.remote_flags.banner_text).color(TEXT));
             });
         }
+        group(ui, "Appearance", |ui| {
+            let current_theme = self.snapshot.config.theme;
+            ui.horizontal(|ui| {
+                ui.label("Theme");
+                for mode in ThemeMode::ALL {
+                    if ui
+                        .selectable_label(current_theme == mode, mode.label())
+                        .clicked()
+                        && current_theme != mode
+                    {
+                        self.command(Command::SetTheme(mode));
+                    }
+                }
+            });
+            let current_accent = self.snapshot.config.accent;
+            ui.horizontal(|ui| {
+                ui.label("Accent");
+                for swatch in AccentColor::ALL {
+                    let [r, g, b] = swatch.rgb();
+                    let col = Color32::from_rgb(r, g, b);
+                    let selected = current_accent == swatch;
+                    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                    ui.painter().circle_filled(rect.center(), 9.0, col);
+                    if selected {
+                        ui.painter().circle_stroke(
+                            rect.center(),
+                            11.5,
+                            Stroke::new(2.0, TEXT),
+                        );
+                    }
+                    if resp.on_hover_text(swatch.label()).clicked() && !selected {
+                        self.command(Command::SetAccent(swatch));
+                    }
+                }
+            });
+        });
         group(ui, "Windows integration", |ui| {
             let startup = self.snapshot.startup;
             if setting(ui, "Start Kinetik Wall with Windows", startup) {
                 self.command(Command::SetStartup(!startup));
             }
             let hotkey = self.snapshot.config.hotkey;
-            if setting(ui, "Next wallpaper hotkey · Ctrl+Alt+Right", hotkey) {
+            let current_preset = self.snapshot.config.hotkey_preset;
+            if setting(
+                ui,
+                &format!("Next wallpaper hotkey · {}", current_preset.label()),
+                hotkey,
+            ) {
                 self.command(Command::SetHotkey(!hotkey));
             }
+            ui.horizontal(|ui| {
+                ui.label("Shortcut");
+                ComboBox::from_id_salt("hotkey_preset")
+                    .selected_text(current_preset.label())
+                    .show_ui(ui, |ui| {
+                        for preset in HotkeyPreset::ALL {
+                            if ui
+                                .selectable_label(current_preset == preset, preset.label())
+                                .clicked()
+                                && current_preset != preset
+                            {
+                                self.command(Command::SetHotkeyPreset(preset));
+                            }
+                        }
+                    });
+            });
+            let rotate = self.snapshot.config.auto_rotate_minutes;
+            let rotate_label = if rotate == 0 {
+                "Off".to_string()
+            } else {
+                format!("{rotate} min")
+            };
+            ui.horizontal(|ui| {
+                ui.label("Auto-rotate playlist");
+                ComboBox::from_id_salt("auto_rotate")
+                    .selected_text(rotate_label)
+                    .show_ui(ui, |ui| {
+                        for mins in [0u32, 5, 15, 30, 60] {
+                            let label = if mins == 0 {
+                                "Off".to_string()
+                            } else {
+                                format!("{mins} min")
+                            };
+                            if ui.selectable_label(rotate == mins, label).clicked()
+                                && rotate != mins
+                            {
+                                self.command(Command::SetAutoRotate(mins));
+                            }
+                        }
+                    });
+            });
             ui.horizontal(|ui| {
                 if ui.button("Open configuration folder").clicked()
                     && let Err(error) = config_dir().and_then(|path| {

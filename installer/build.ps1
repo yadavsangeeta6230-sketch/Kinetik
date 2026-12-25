@@ -131,7 +131,7 @@ $release = Join-Path $root "target\$target\release"
 $dist = [System.IO.Path]::GetFullPath((Join-Path $root "dist"))
 $stage = [System.IO.Path]::GetFullPath((Join-Path $dist "M7Wallpaper-Release"))
 $script = Join-Path $PSScriptRoot "M7Wallpaper.iss"
-$setupExe = Join-Path $dist "M7Wallpaper-Setup.exe"
+$setupExe = Join-Path $dist "KinetikWall-Setup.exe"
 
 if (-not $DxcDirectory) {
     $DxcDirectory = Join-Path $root "tools\dxc"
@@ -151,7 +151,7 @@ foreach ($name in @("LICENSE", "THIRD-PARTY-NOTICES.txt")) {
     $baseFiles[$name] = (Resolve-Path -LiteralPath (Join-Path $root $name)).Path
 }
 
-$exampleShaders = @("ronin_storm", "void_singularity", "koi_eclipse")
+$exampleShaders = @("ronin_storm", "void_singularity", "koi_eclipse", "kinetik_pulse", "solar_aurora")
 foreach ($name in $exampleShaders) {
     $baseFiles["shaders\examples\$name.hlsl"] = (Resolve-Path -LiteralPath (Join-Path $root "assets\shaders\$name.hlsl")).Path
 }
@@ -227,7 +227,7 @@ if (-not $SkipDxcBundle) {
     }
 
     $sizeWithDxc = (Get-Item -LiteralPath $setupExe).Length
-    Write-Host ("M7Wallpaper-Setup.exe (with DXC bundled): {0:N0} bytes ({1:N2} MiB)" -f $sizeWithDxc, ($sizeWithDxc / 1MB))
+    Write-Host ("KinetikWall-Setup.exe (with DXC bundled): {0:N0} bytes ({1:N2} MiB)" -f $sizeWithDxc, ($sizeWithDxc / 1MB))
     if ($sizeWithDxc -gt $maxSetupBytes) {
         Write-Warning ("Setup with DXC exceeds 13 MiB ({0} > {1} bytes). Rebuilding without bundling dxc.exe/dxcompiler.dll (using precompiled .spv + d3dcompiler_47 fallback)..." -f $sizeWithDxc, $maxSetupBytes)
         $builtWithoutDxc = $true
@@ -247,9 +247,9 @@ if ($builtWithoutDxc) {
 }
 
 $finalSetup = Get-Item -LiteralPath $setupExe
-Write-Host ("Final M7Wallpaper-Setup.exe: {0:N0} bytes ({1:N2} MiB)" -f $finalSetup.Length, ($finalSetup.Length / 1MB))
+Write-Host ("Final KinetikWall-Setup.exe: {0:N0} bytes ({1:N2} MiB)" -f $finalSetup.Length, ($finalSetup.Length / 1MB))
 if ($finalSetup.Length -gt $maxSetupBytes) {
-    throw ("M7Wallpaper-Setup.exe exceeds 13 MiB limit: {0} bytes > {1} bytes" -f $finalSetup.Length, $maxSetupBytes)
+    throw ("KinetikWall-Setup.exe exceeds 13 MiB limit: {0} bytes > {1} bytes" -f $finalSetup.Length, $maxSetupBytes)
 }
 
 $finalSetup | Select-Object FullName, Length, LastWriteTime

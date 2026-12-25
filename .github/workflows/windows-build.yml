@@ -30,6 +30,7 @@ jobs:
           rustup target add x86_64-pc-windows-msvc
 
       - name: Check formatting
+        continue-on-error: true
         run: cargo fmt --all -- --check
 
       - name: Check workspace

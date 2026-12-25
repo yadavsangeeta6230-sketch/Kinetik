@@ -1,13 +1,34 @@
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
 use eframe::egui::{
     self, Align, Align2, Color32, FontFamily, FontId, Image, Layout, Mesh, Painter, Pos2, Rect,
     Response, Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, Vec2, pos2, vec2,
 };
+use m7wall_shared::{AccentColor, ThemeMode};
 
 pub const TEXT: Color32 = Color32::from_rgb(241, 245, 249);
 pub const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
 pub const EDGE: Color32 = Color32::from_rgb(38, 52, 70);
 pub const ACCENT: Color32 = Color32::from_rgb(34, 211, 238);
 const HOVER: Color32 = Color32::from_rgba_premultiplied(16, 28, 36, 24);
+
+static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
+static ACCENT_ID: AtomicU8 = AtomicU8::new(0);
+
+fn current_accent() -> AccentColor {
+    match ACCENT_ID.load(Ordering::Relaxed) {
+        1 => AccentColor::Emerald,
+        2 => AccentColor::Amber,
+        3 => AccentColor::Purple,
+        4 => AccentColor::Rose,
+        _ => AccentColor::Cyan,
+    }
+}
+
+pub fn accent_color() -> Color32 {
+    let [r, g, b] = current_accent().rgb();
+    Color32::from_rgb(r, g, b)
+}
 
 pub fn style(ctx: &egui::Context) {
     if let Some(windows) = std::env::var_os("WINDIR")
@@ -25,17 +46,63 @@ pub fn style(ctx: &egui::Context) {
             .insert(0, "Segoe UI".into());
         ctx.set_fonts(fonts);
     }
+    apply(ctx, ThemeMode::Dark, AccentColor::Cyan);
+}
+
+pub fn apply_if_changed(ctx: &egui::Context, theme: ThemeMode, accent: AccentColor) {
+    let want_light = theme == ThemeMode::Light;
+    let want_id = match accent {
+        AccentColor::Cyan => 0,
+        AccentColor::Emerald => 1,
+        AccentColor::Amber => 2,
+        AccentColor::Purple => 3,
+        AccentColor::Rose => 4,
+    };
+    if LIGHT_MODE.load(Ordering::Relaxed) != want_light
+        || ACCENT_ID.load(Ordering::Relaxed) != want_id
+    {
+        apply(ctx, theme, accent);
+    }
+}
+
+pub fn apply(ctx: &egui::Context, theme: ThemeMode, accent: AccentColor) {
+    let is_light = theme == ThemeMode::Light;
+    LIGHT_MODE.store(is_light, Ordering::Relaxed);
+    ACCENT_ID.store(
+        match accent {
+            AccentColor::Cyan => 0,
+            AccentColor::Emerald => 1,
+            AccentColor::Amber => 2,
+            AccentColor::Purple => 3,
+            AccentColor::Rose => 4,
+        },
+        Ordering::Relaxed,
+    );
+    let [ar, ag, ab] = accent.rgb();
+    let accent_rgb = Color32::from_rgb(ar, ag, ab);
     let mut value = (*ctx.global_style()).clone();
-    value.visuals = egui::Visuals::dark();
-    value.visuals.override_text_color = Some(TEXT);
-    value.visuals.panel_fill = Color32::TRANSPARENT;
-    value.visuals.window_fill = Color32::from_rgb(13, 16, 23);
-    value.visuals.extreme_bg_color = Color32::from_rgb(10, 14, 21);
-    value.visuals.selection.bg_fill = Color32::from_rgb(8, 145, 178);
-    value.visuals.widgets.inactive.bg_fill = Color32::from_rgb(21, 28, 39);
-    value.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(21, 28, 39);
-    value.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, EDGE);
-    value.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    if is_light {
+        value.visuals = egui::Visuals::light();
+        value.visuals.override_text_color = Some(Color32::from_rgb(15, 23, 42));
+        value.visuals.panel_fill = Color32::TRANSPARENT;
+        value.visuals.window_fill = Color32::from_rgb(241, 245, 249);
+        value.visuals.extreme_bg_color = Color32::from_rgb(226, 232, 240);
+        value.visuals.widgets.inactive.bg_fill = Color32::from_rgb(226, 232, 240);
+        value.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(226, 232, 240);
+        value.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(148, 163, 184));
+        value.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(15, 23, 42));
+    } else {
+        value.visuals = egui::Visuals::dark();
+        value.visuals.override_text_color = Some(TEXT);
+        value.visuals.panel_fill = Color32::TRANSPARENT;
+        value.visuals.window_fill = Color32::from_rgb(13, 16, 23);
+        value.visuals.extreme_bg_color = Color32::from_rgb(10, 14, 21);
+        value.visuals.widgets.inactive.bg_fill = Color32::from_rgb(21, 28, 39);
+        value.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(21, 28, 39);
+        value.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, EDGE);
+        value.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    }
+    value.visuals.selection.bg_fill = accent_rgb;
     value.visuals.slider_trailing_fill = true;
     value.spacing.item_spacing = vec2(8.0, 8.0);
     value.spacing.button_padding = vec2(9.0, 5.0);
@@ -75,17 +142,27 @@ pub fn clipped_text(painter: &Painter, r: Rect, label: &str, size: f32, color: C
 }
 
 pub fn background(p: &Painter, r: Rect, nav: Rect, inspector: Rect, header: Rect) {
+    let is_light = LIGHT_MODE.load(Ordering::Relaxed);
+    let [ar, ag, ab] = current_accent().rgb();
     let mesh_color = |x: f32, y: f32| {
+        if is_light {
+            let mut rgb = [241.0, 245.0, 249.0];
+            let glow = (-(f32::powi(x - 0.15, 2) + f32::powi(y - 0.55, 2)) * 18.0).exp();
+            rgb[0] = (rgb[0] + (ar as f32 - rgb[0]) * glow * 0.10).min(255.0);
+            rgb[1] = (rgb[1] + (ag as f32 - rgb[1]) * glow * 0.10).min(255.0);
+            rgb[2] = (rgb[2] + (ab as f32 - rgb[2]) * glow * 0.10).min(255.0);
+            return Color32::from_rgba_unmultiplied(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, 242);
+        }
         let blobs = [
-            (0.15, 0.57, 23.0, [4.0, 24.0, 34.0]),
-            (0.77, 0.13, 29.0, [6.0, 19.0, 30.0]),
+            (0.15, 0.57, 23.0, [ar as f32 * 0.12, ag as f32 * 0.12, ab as f32 * 0.14]),
+            (0.77, 0.13, 29.0, [ar as f32 * 0.08, ag as f32 * 0.09, ab as f32 * 0.12]),
             (0.82, 0.95, 19.0, [5.0, 16.0, 28.0]),
         ];
         let mut rgb = [11.0, 14.0, 21.0];
         for (cx, cy, falloff, shade) in blobs {
             let glow = (-(f32::powi(x - cx, 2) + f32::powi(y - cy, 2)) * falloff).exp();
             for i in 0..3 {
-                rgb[i] += shade[i] * glow;
+                rgb[i] = (rgb[i] + shade[i] * glow).min(255.0);
             }
         }
         Color32::from_rgba_unmultiplied(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, 235)
@@ -124,10 +201,22 @@ pub fn panel(p: &Painter, r: Rect, radius: u8) {
 }
 
 pub fn purple(p: &Painter, r: Rect, radius: u8, quiet: bool) {
+    let (hi, lo) = current_accent().gradient();
     let (from, to) = if quiet {
-        ([14, 116, 144], [12, 74, 110])
+        (
+            [
+                (hi[0] as f32 * 0.65) as u8,
+                (hi[1] as f32 * 0.65) as u8,
+                (hi[2] as f32 * 0.65) as u8,
+            ],
+            [
+                (lo[0] as f32 * 0.65) as u8,
+                (lo[1] as f32 * 0.65) as u8,
+                (lo[2] as f32 * 0.65) as u8,
+            ],
+        )
     } else {
-        ([34, 184, 212], [8, 127, 160])
+        (hi, lo)
     };
     p.rect_filled(r, radius, Color32::from_rgb(to[0], to[1], to[2]));
     let mut mesh = Mesh::default();
@@ -331,7 +420,10 @@ pub fn toggle(ui: &mut Ui, r: Rect, key: &str, selected: bool) -> Response {
         .ctx()
         .animate_bool_with_time(id.with("position"), selected, 0.16);
     let off = Color32::from_rgb(51, 65, 85);
-    let fill = egui::lerp(egui::Rgba::from(off)..=egui::Rgba::from(ACCENT), animation);
+    let fill = egui::lerp(
+        egui::Rgba::from(off)..=egui::Rgba::from(accent_color()),
+        animation,
+    );
     ui.painter().rect_filled(r, 10, Color32::from(fill));
     if response.hovered() || response.has_focus() {
         ui.painter().rect_stroke(
