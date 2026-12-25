@@ -1,0 +1,268 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSha256Hex(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Admin access is anchored to console-managed /admins/{uid} docs (zero personal emails in public source).
+    function isAdmin() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidPlatform(val) {
+      return val is string && val in ['windows', 'linux', 'android'];
+    }
+
+    function isValidSemver(val) {
+      return val is string && val.size() >= 5 && val.size() <= 16 && val.matches('^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$');
+    }
+
+    function isValidOptionalSemver(val) {
+      return val is string && val.size() <= 16 && val.matches('^([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})?$');
+    }
+
+    function isValidGpuVendor(val) {
+      return val is string && val in ['nvidia', 'amd', 'intel', 'qualcomm', 'arm_mali', 'apple', 'software', 'other', 'unknown'];
+    }
+
+    function isValidGpuBackend(val) {
+      return val is string && val in ['dx12', 'vulkan', 'gles', 'warp', 'other', 'unknown'];
+    }
+
+    function isValidHeartbeat(data) {
+      return data.keys().hasAll([
+          'install_hash', 'platform', 'version', 'os_family', 'os_build', 'arch',
+          'gpu_vendor', 'gpu_backend', 'display_count', 'primary_res', 'fps_mode',
+          'scaling_mode', 'audio_reactive', 'has_video', 'has_shader', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'install_hash', 'platform', 'version', 'os_family', 'os_build', 'arch',
+          'gpu_vendor', 'gpu_backend', 'display_count', 'primary_res', 'fps_mode',
+          'scaling_mode', 'audio_reactive', 'has_video', 'has_shader', 'created_at'
+        ])
+        && isSha256Hex(data.install_hash)
+        && isValidPlatform(data.platform)
+        && isValidSemver(data.version)
+        && data.os_family is string && data.os_family.size() >= 1 && data.os_family.size() <= 32
+        && data.os_build is string && data.os_build.size() >= 1 && data.os_build.size() <= 48
+        && data.arch is string && data.arch in ['x86_64', 'aarch64', 'x86', 'arm', 'unknown']
+        && isValidGpuVendor(data.gpu_vendor)
+        && isValidGpuBackend(data.gpu_backend)
+        && data.display_count is int && data.display_count >= 0 && data.display_count <= 16
+        && data.primary_res is string && data.primary_res.size() >= 1 && data.primary_res.size() <= 24 && data.primary_res.matches('^(unknown|[0-9]{1,5}x[0-9]{1,5})$')
+        && data.fps_mode is string && data.fps_mode in ['auto', '30', '60', 'unknown']
+        && data.scaling_mode is string && data.scaling_mode in ['fill', 'fit', 'stretch', 'span', 'unknown']
+        && data.audio_reactive is bool
+        && data.has_video is bool
+        && data.has_shader is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidCrash(data) {
+      return data.keys().hasAll([
+          'signature_hash', 'platform', 'version', 'severity', 'source', 'message',
+          'os_build', 'gpu_vendor', 'gpu_backend', 'display_count', 'status', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'signature_hash', 'platform', 'version', 'severity', 'source', 'message',
+          'os_build', 'gpu_vendor', 'gpu_backend', 'display_count', 'status', 'created_at'
+        ])
+        && isSha256Hex(data.signature_hash)
+        && isValidPlatform(data.platform)
+        && isValidSemver(data.version)
+        && data.severity is string && data.severity in ['PANIC', 'ERROR', 'WARN']
+        && data.source is string && data.source in ['daemon', 'studio', 'android', 'linux']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.os_build is string && data.os_build.size() >= 1 && data.os_build.size() <= 48
+        && isValidGpuVendor(data.gpu_vendor)
+        && isValidGpuBackend(data.gpu_backend)
+        && data.display_count is int && data.display_count >= 0 && data.display_count <= 16
+        && data.status is string && data.status in ['open', 'resolved', 'ignored']
+        && data.created_at is timestamp;
+    }
+
+    function isValidRemoteConfig(data) {
+      return data.keys().hasAll([
+          'banner_enabled', 'banner_text', 'pause_auto_update',
+          'recommended_version', 'disable_acrylic_default', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'banner_enabled', 'banner_text', 'pause_auto_update',
+          'recommended_version', 'disable_acrylic_default', 'updated_at'
+        ])
+        && data.banner_enabled is bool
+        && data.banner_text is string && data.banner_text.size() <= 140
+        && data.pause_auto_update is bool
+        && isValidOptionalSemver(data.recommended_version)
+        && data.disable_acrylic_default is bool
+        && data.updated_at is timestamp;
+    }
+
+    function isValidRelease(data, platformId) {
+      return data.keys().hasAll([
+          'platform', 'latest_version', 'release_url', 'notes_summary', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'platform', 'latest_version', 'release_url', 'notes_summary', 'updated_at'
+        ])
+        && isValidPlatform(data.platform)
+        && data.platform == platformId
+        && isValidOptionalSemver(data.latest_version)
+        && data.release_url is string && data.release_url.size() <= 200
+        && data.release_url.matches('^(https://github\\.com/aamir-dev7/M7Wall(/.*)?)?$')
+        && data.notes_summary is string && data.notes_summary.size() <= 280
+        && data.updated_at is timestamp;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll([
+          'title', 'kind', 'platform', 'resolution', 'size_bytes', 'sha256',
+          'download_url', 'thumb_url', 'tags', 'featured', 'enabled',
+          'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'title', 'kind', 'platform', 'resolution', 'size_bytes', 'sha256',
+          'download_url', 'thumb_url', 'tags', 'featured', 'enabled',
+          'created_at', 'updated_at'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.kind is string && data.kind in ['video', 'shader']
+        && data.platform is string && data.platform in ['all', 'desktop', 'mobile', 'windows', 'linux', 'android']
+        && data.resolution is string && data.resolution.size() >= 1 && data.resolution.size() <= 24
+        && data.resolution.matches('^(unknown|[0-9]{1,5}x[0-9]{1,5})$')
+        && data.size_bytes is int && data.size_bytes >= 1 && data.size_bytes <= 262144000
+        && isSha256Hex(data.sha256)
+        && data.download_url is string && data.download_url.size() <= 300
+        && data.download_url.matches('^https://[a-z0-9-]+\\.public\\.blob\\.vercel-storage\\.com/.+$')
+        && data.thumb_url is string && data.thumb_url.size() <= 300
+        && data.thumb_url.matches('^(|https://[a-z0-9-]+\\.public\\.blob\\.vercel-storage\\.com/.+)$')
+        && data.tags is list && data.tags.size() <= 8
+        && data.featured is bool
+        && data.enabled is bool
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Private admin marker documents (created/revoked in Firebase Console only).
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Anonymous write-only daily heartbeats; admin-only inspection & cleanup.
+    match /heartbeats/{heartbeatId} {
+      allow get: if isValidId(heartbeatId) && isAdmin();
+      allow list: if isAdmin() && existing().platform in ['windows', 'linux', 'android'];
+      allow create: if isSha256Hex(heartbeatId)
+        && isValidHeartbeat(incoming())
+        && incoming().created_at == request.time;
+      allow update: if false;
+      allow delete: if isValidId(heartbeatId) && isAdmin();
+    }
+
+    // Anonymous write-only deduplicated crash reports; admin triage (status updates only).
+    match /crashes/{crashId} {
+      allow get: if isValidId(crashId) && isAdmin();
+      allow list: if isAdmin() && existing().platform in ['windows', 'linux', 'android'];
+      allow create: if isSha256Hex(crashId)
+        && isValidCrash(incoming())
+        && incoming().status == 'open'
+        && incoming().created_at == request.time;
+      allow update: if isValidCrash(incoming())
+        && isValidId(crashId)
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && incoming().created_at == existing().created_at
+        && incoming().signature_hash == existing().signature_hash;
+      allow delete: if isValidId(crashId) && isAdmin();
+    }
+
+    // Single global inert remote config doc; public single-doc get, admin-only write.
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'global';
+      allow list: if false;
+      allow create: if isValidId(configId)
+        && configId == 'global'
+        && isValidRemoteConfig(incoming())
+        && isAdmin()
+        && incoming().updated_at == request.time;
+      allow update: if isValidRemoteConfig(incoming())
+        && isValidId(configId)
+        && configId == 'global'
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'banner_enabled', 'banner_text', 'pause_auto_update',
+          'recommended_version', 'disable_acrylic_default', 'updated_at'
+        ])
+        && incoming().updated_at == request.time;
+      allow delete: if false;
+    }
+
+    // Per-platform release tracker (windows, linux, android).
+    match /releases/{platform} {
+      allow get: if isValidId(platform) && isValidPlatform(platform);
+      allow list: if isAdmin() && existing().platform in ['windows', 'linux', 'android'];
+      allow create: if isValidId(platform)
+        && isValidPlatform(platform)
+        && isValidRelease(incoming(), platform)
+        && isAdmin()
+        && incoming().updated_at == request.time;
+      allow update: if isValidRelease(incoming(), platform)
+        && isValidId(platform)
+        && isValidPlatform(platform)
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'latest_version', 'release_url', 'notes_summary', 'updated_at'
+        ])
+        && incoming().platform == existing().platform
+        && incoming().updated_at == request.time;
+      allow delete: if false;
+    }
+
+    // Discover cloud wallpaper catalog; public read of enabled items, admin-only curation.
+    match /catalog/{itemId} {
+      allow get: if isValidId(itemId) && (resource == null || existing().enabled == true || isAdmin());
+      allow list: if existing().enabled == true || isAdmin();
+      allow create: if isValidId(itemId)
+        && isAdmin()
+        && isValidCatalogItem(incoming())
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidCatalogItem(incoming())
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time;
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+  }
+}

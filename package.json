@@ -1,0 +1,14 @@
+{
+  "name": "m7wall-workspace",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm --prefix admin install --no-audit --no-fund",
+    "dev": "npm --prefix admin run dev -- --host 0.0.0.0 --port 3000",
+    "build": "npm --prefix admin run build",
+    "lint": "npm --prefix admin run lint",
+    "typecheck": "npm --prefix admin run typecheck"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  }
+}

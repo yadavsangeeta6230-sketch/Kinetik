@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "database": "ai-studio-m7wall-c805aa1d-496c-4277-bc4b-68d054047366",
+    "rules": "firestore.rules"
+  }
+}

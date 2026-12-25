@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="m7_bg">#0B0D14</color>
+    <color name="m7_icon_bg">#0B0B11</color>
+    <color name="m7_surface">#10131E</color>
+    <color name="m7_card">#171B2A</color>
+    <color name="m7_accent">#7C3AED</color>
+    <color name="m7_accent_soft">#4C1D95</color>
+    <color name="m7_text">#F3F4F6</color>
+    <color name="m7_muted">#9CA3AF</color>
+    <color name="m7_warn">#F59E0B</color>
+    <color name="m7_ok">#34D399</color>
+    <color name="m7_border">#2A2F45</color>
+</resources>

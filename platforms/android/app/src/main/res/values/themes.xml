@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.M7Wallpaper" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/m7_bg</item>
+        <item name="android:statusBarColor">@color/m7_bg</item>
+        <item name="android:navigationBarColor">@color/m7_bg</item>
+        <item name="colorPrimary">@color/m7_accent</item>
+        <item name="colorSurface">@color/m7_surface</item>
+        <item name="android:colorBackground">@color/m7_bg</item>
+    </style>
+</resources>

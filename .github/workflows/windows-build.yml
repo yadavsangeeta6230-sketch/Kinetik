@@ -1,0 +1,84 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_setup:
+        description: Build and attach the Windows installer
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check workspace
+        run: cargo check --workspace --locked --target x86_64-pc-windows-msvc
+
+      - name: Test shared settings
+        run: cargo test -p m7wall-shared --locked --target x86_64-pc-windows-msvc
+
+      - name: Build release executables
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v'))
+        run: cargo build --workspace --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Build and check installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_setup) || github.event_name == 'push'
+        run: ./installer/ci-build.ps1
+
+      - name: Attach installer and checksum
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_setup) || github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KinetikWall-win-x64
+          path: |
+            dist/KinetikWall-Setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    needs: windows-x64
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: KinetikWall-win-x64
+          path: artifact
+      - name: Publish unified Latest release (Windows + Linux + Android)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WIN_ARTIFACT_DIR: artifact
+        run: |
+          gh release view "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" \
+              --title "Kinetik Wall ${{ github.ref_name }} (Windows + Linux + Android)" \
+              --notes "Preparing multi-platform release assets..."
+          chmod +x tools/sync-latest-release.sh
+          ./tools/sync-latest-release.sh "${{ github.ref_name }}"

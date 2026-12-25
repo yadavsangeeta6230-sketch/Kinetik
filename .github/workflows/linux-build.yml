@@ -1,0 +1,126 @@
+name: Linux Build & Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "platforms/linux/**"
+      - ".github/workflows/linux-build.yml"
+    tags:
+      - "linux-v*"
+  pull_request:
+    paths:
+      - "platforms/linux/**"
+      - ".github/workflows/linux-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # Build on Ubuntu 22.04 (glibc 2.35) so .deb and AppImage run across
+    # Ubuntu 22.04/24.04, Debian 12+, Linux Mint 21+, Pop!_OS, Fedora, and Arch.
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: platforms/linux
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux graphics & display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libwayland-dev libxkbcommon-dev libx11-dev \
+            libxcb1-dev libxcb-randr0-dev libegl-dev libvulkan-dev \
+            libgtk-3-dev file curl dpkg
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            platforms/linux/target
+          key: linux-cargo-${{ hashFiles('platforms/linux/**/Cargo.toml') }}
+          restore-keys: linux-cargo-
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        run: cargo build --release --workspace
+
+      - name: Package .deb and AppImage
+        run: |
+          VERSION="${GITHUB_REF_NAME#linux-v}"
+          if [[ "$GITHUB_REF_NAME" != linux-v* ]]; then
+            VERSION="0.1.0"
+          fi
+          chmod +x packaging/build-deb.sh packaging/build-appimage.sh
+          ./packaging/build-deb.sh "$VERSION" amd64
+          curl -fsSL -o /tmp/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+          APPIMAGE_EXTRACT_AND_RUN=1 ./packaging/build-appimage.sh "$VERSION"
+          cd dist
+          sha256sum ./* > SHA256SUMS.txt
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: m7wall-linux-x86_64
+          path: platforms/linux/dist/*
+
+      - name: Publish GitHub Release on linux-v* tag
+        if: startsWith(github.ref, 'refs/tags/linux-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: platforms/linux/dist/*
+          generate_release_notes: true
+          prerelease: true
+          body: |
+            ## M7Wallpaper Linux ${{ github.ref_name }}
+
+            Built on **Ubuntu 22.04 (glibc 2.35)** for broad compatibility across Ubuntu 22.04/24.04, Debian 12+, Linux Mint 21+, Pop!_OS, Fedora, and Arch.
+
+            ### Install (Ubuntu / Debian / Mint / Pop!_OS)
+            ```bash
+            sudo apt install ./m7wall_*_amd64.deb
+            ```
+
+            ### Run AppImage (All Distros)
+            ```bash
+            chmod +x M7Wallpaper-*-x86_64.AppImage
+            ./M7Wallpaper-*-x86_64.AppImage
+            ```
+            If your distro lacks `libfuse2`:
+            ```bash
+            ./M7Wallpaper-*-x86_64.AppImage --appimage-extract-and-run
+            ```
+
+            **Notes**:
+            - For video wallpapers, install `ffmpeg`: `sudo apt install ffmpeg`.
+            - GNOME Wayland does not expose `wlr-layer-shell`; use **GNOME on X11**, KDE Plasma, Hyprland, or Sway for desktop-layer wallpapers.
+
+      - name: Mirror Linux packages onto Latest release
+        if: startsWith(github.ref, 'refs/tags/linux-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_TAG: ${{ github.ref_name }}
+        working-directory: .
+        run: |
+          chmod +x tools/sync-latest-release.sh
+          LINUX_DIST_DIR="platforms/linux/dist" ./tools/sync-latest-release.sh

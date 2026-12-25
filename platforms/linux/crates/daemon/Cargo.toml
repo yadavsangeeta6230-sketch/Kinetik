@@ -1,0 +1,20 @@
+[package]
+name = "m7wall-linux-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+m7wall-linux-shared.workspace = true
+anyhow.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+raw-window-handle = "0.6"
+rustfft = "6"
+serde_json.workspace = true
+# wgpu 24 compiles Vulkan + GLES on Linux automatically; only shader inputs are features.
+wgpu = { version = "24", default-features = false, features = ["wgsl", "glsl"] }
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+x11rb = { version = "0.13", features = ["dl-libxcb", "randr"] }

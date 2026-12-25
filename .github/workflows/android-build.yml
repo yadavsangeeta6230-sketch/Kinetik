@@ -1,0 +1,113 @@
+name: Android Build & Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "platforms/android/**"
+      - ".github/workflows/android-build.yml"
+    tags:
+      - "android-v*"
+  pull_request:
+    paths:
+      - "platforms/android/**"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platforms/android
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Run Android Lint
+        run: gradle lintDebug --no-daemon
+
+      - name: Build Debug & Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] \
+            && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/m7wall-release.jks"
+            if printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ANDROID_KEYSTORE_PATH"; then
+              echo "Release signing enabled."
+            else
+              rm -f "$ANDROID_KEYSTORE_PATH"
+              unset ANDROID_KEYSTORE_PATH
+              if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+                echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64; fix the repository secret before tagging a release."
+                exit 1
+              fi
+              echo "::warning::ANDROID_KEYSTORE_BASE64 is not valid base64; building unsigned release APK for CI verification."
+            fi
+          else
+            echo "Signing secrets not configured; building unsigned release APK."
+          fi
+          gradle assembleDebug assembleRelease --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/
+          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/release/app-release-unsigned.apk dist/
+          fi
+          cd dist && sha256sum ./*.apk > SHA256SUMS.txt
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/m7wall-release.jks"
+
+      - name: Upload Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: m7wall-android-apk
+          path: platforms/android/dist/*
+
+      - name: Publish GitHub Release on android-v* tag
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: platforms/android/dist/*
+          generate_release_notes: true
+          prerelease: true
+
+      - name: Mirror Android release APK onto Latest release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_TAG: ${{ github.ref_name }}
+        working-directory: .
+        run: |
+          chmod +x tools/sync-latest-release.sh
+          ANDROID_DIST_DIR="platforms/android/dist" ./tools/sync-latest-release.sh

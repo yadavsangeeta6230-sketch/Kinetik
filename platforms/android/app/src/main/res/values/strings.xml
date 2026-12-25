@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">M7Wallpaper</string>
+    <string name="wallpaper_description">Lightweight silent live video and shader wallpaper engine.</string>
+</resources>

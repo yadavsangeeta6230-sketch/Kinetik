@@ -1,0 +1,295 @@
+{
+  "entities": {
+    "Heartbeat": {
+      "title": "Heartbeat",
+      "description": "Anonymous daily health and hardware summary submitted once per opt-in install per UTC day.",
+      "type": "object",
+      "properties": {
+        "install_hash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of a random local install UUID (never tied to hardware serials or OS SIDs).",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["windows", "linux", "android"],
+          "maxLength": 16
+        },
+        "version": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 16,
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$"
+        },
+        "os_family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "os_build": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "arch": {
+          "type": "string",
+          "enum": ["x86_64", "aarch64", "x86", "arm", "unknown"],
+          "maxLength": 16
+        },
+        "gpu_vendor": {
+          "type": "string",
+          "enum": ["nvidia", "amd", "intel", "qualcomm", "arm_mali", "apple", "software", "other", "unknown"],
+          "maxLength": 16
+        },
+        "gpu_backend": {
+          "type": "string",
+          "enum": ["dx12", "vulkan", "gles", "warp", "other", "unknown"],
+          "maxLength": 16
+        },
+        "display_count": {
+          "type": "integer",
+          "description": "Number of connected displays (0..=16)."
+        },
+        "primary_res": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^(unknown|[0-9]{1,5}x[0-9]{1,5})$"
+        },
+        "fps_mode": {
+          "type": "string",
+          "enum": ["auto", "30", "60", "unknown"],
+          "maxLength": 16
+        },
+        "scaling_mode": {
+          "type": "string",
+          "enum": ["fill", "fit", "stretch", "span", "unknown"],
+          "maxLength": 16
+        },
+        "audio_reactive": {
+          "type": "boolean"
+        },
+        "has_video": {
+          "type": "boolean"
+        },
+        "has_shader": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned Firestore request.time timestamp."
+        }
+      },
+      "required": [
+        "install_hash",
+        "platform",
+        "version",
+        "os_family",
+        "os_build",
+        "arch",
+        "gpu_vendor",
+        "gpu_backend",
+        "display_count",
+        "primary_res",
+        "fps_mode",
+        "scaling_mode",
+        "audio_reactive",
+        "has_video",
+        "has_shader",
+        "created_at"
+      ]
+    },
+    "CrashReport": {
+      "title": "CrashReport",
+      "description": "Path-redacted, deduplicated crash or error report sent asynchronously by opt-in clients.",
+      "type": "object",
+      "properties": {
+        "signature_hash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of platform, version, severity, and redacted message prefix.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["windows", "linux", "android"],
+          "maxLength": 16
+        },
+        "version": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 16,
+          "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["PANIC", "ERROR", "WARN"],
+          "maxLength": 8
+        },
+        "source": {
+          "type": "string",
+          "enum": ["daemon", "studio", "android", "linux"],
+          "maxLength": 16
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "os_build": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "gpu_vendor": {
+          "type": "string",
+          "enum": ["nvidia", "amd", "intel", "qualcomm", "arm_mali", "apple", "software", "other", "unknown"],
+          "maxLength": 16
+        },
+        "gpu_backend": {
+          "type": "string",
+          "enum": ["dx12", "vulkan", "gles", "warp", "other", "unknown"],
+          "maxLength": 16
+        },
+        "display_count": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "ignored"],
+          "maxLength": 16
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned Firestore request.time timestamp."
+        }
+      },
+      "required": [
+        "signature_hash",
+        "platform",
+        "version",
+        "severity",
+        "source",
+        "message",
+        "os_build",
+        "gpu_vendor",
+        "gpu_backend",
+        "display_count",
+        "status",
+        "created_at"
+      ]
+    },
+    "RemoteConfig": {
+      "title": "RemoteConfig",
+      "description": "Global inert safety flags read once per launch (never contains executable URLs or scripts).",
+      "type": "object",
+      "properties": {
+        "banner_enabled": {
+          "type": "boolean"
+        },
+        "banner_text": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "pause_auto_update": {
+          "type": "boolean"
+        },
+        "recommended_version": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})?$"
+        },
+        "disable_acrylic_default": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "banner_enabled",
+        "banner_text",
+        "pause_auto_update",
+        "recommended_version",
+        "disable_acrylic_default",
+        "updated_at"
+      ]
+    },
+    "ReleaseStatus": {
+      "title": "ReleaseStatus",
+      "description": "Tracked latest release metadata per supported platform.",
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "enum": ["windows", "linux", "android"],
+          "maxLength": 16
+        },
+        "latest_version": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})?$"
+        },
+        "release_url": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^(https://github\\.com/aamir-dev7/M7Wall(/.*)?)?$"
+        },
+        "notes_summary": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "platform",
+        "latest_version",
+        "release_url",
+        "notes_summary",
+        "updated_at"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Console-managed marker document granting Admin Panel access to a specific verified Firebase Auth UID without committing personal emails to public source.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": ["enabled"]
+    }
+  },
+  "firestore": {
+    "/heartbeats/{heartbeatId}": {
+      "schema": { "$ref": "#/entities/Heartbeat" },
+      "description": "Write-only anonymous daily install summaries; admin-only read/list/delete."
+    },
+    "/crashes/{crashId}": {
+      "schema": { "$ref": "#/entities/CrashReport" },
+      "description": "Write-only anonymous redacted crash reports; admin-only read/list/update/delete."
+    },
+    "/config/global": {
+      "schema": { "$ref": "#/entities/RemoteConfig" },
+      "description": "Public read-only single document of 5 inert flags; admin-only write."
+    },
+    "/releases/{platform}": {
+      "schema": { "$ref": "#/entities/ReleaseStatus" },
+      "description": "Platform release metadata (windows, linux, android); public single-doc get, admin-only list/write."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Console-managed admin access anchor; self-get only for verified users, zero client writes or lists."
+    }
+  }
+}

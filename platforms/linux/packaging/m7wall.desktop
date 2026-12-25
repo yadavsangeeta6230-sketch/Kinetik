@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=M7Wallpaper Studio
+Comment=Lightweight live wallpaper engine for Linux
+Exec=m7wall-linux-studio
+Icon=m7wall
+Terminal=false
+Categories=Utility;Graphics;
+StartupNotify=true
