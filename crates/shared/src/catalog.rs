@@ -43,11 +43,11 @@ struct CatalogCache {
 }
 
 fn firebase_project_id() -> &'static str {
-    option_env!("M7WALL_FIREBASE_PROJECT_ID").unwrap_or(DEFAULT_FIREBASE_PROJECT_ID)
+    option_env!("KINETIK_FIREBASE_PROJECT_ID").unwrap_or(DEFAULT_FIREBASE_PROJECT_ID)
 }
 
 fn firebase_database_id() -> &'static str {
-    option_env!("M7WALL_FIREBASE_DATABASE_ID").unwrap_or(DEFAULT_FIREBASE_DATABASE_ID)
+    option_env!("KINETIK_FIREBASE_DATABASE_ID").unwrap_or(DEFAULT_FIREBASE_DATABASE_ID)
 }
 
 pub fn catalog_cache_path() -> Result<PathBuf> {
@@ -500,7 +500,7 @@ fn post_json_https(url: &str, body: &str, max_bytes: usize) -> Result<String> {
     if port != 443 || !host.eq_ignore_ascii_case(FIRESTORE_HOST) {
         bail!("Catalog API host not allowed");
     }
-    let agent = wide_null(&format!("M7Wallpaper/{}", updater::CURRENT_VERSION));
+    let agent = wide_null(&format!("KinetikWall/{}", updater::CURRENT_VERSION));
     // SAFETY: Creates a WinHTTP session with OS proxy auto-detection.
     let session = WinHttpHandle(unsafe {
         WinHttpOpen(
@@ -596,7 +596,7 @@ fn stream_https_get<W: Write>(
     writer: &mut W,
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<u64> {
-    let agent = wide_null(&format!("M7Wallpaper/{}", updater::CURRENT_VERSION));
+    let agent = wide_null(&format!("KinetikWall/{}", updater::CURRENT_VERSION));
     let session = WinHttpHandle(unsafe {
         WinHttpOpen(
             PCWSTR(agent.as_ptr()),
@@ -774,7 +774,7 @@ mod tests {
             "http://nlmlzrhabu8e3fid.public.blob.vercel-storage.com/wallpapers/demo/clip.mp4"
         ));
         assert!(!is_trusted_download_url(
-            "https://github.com/aamir-dev7/M7Wall-Wallpapers/releases/download/pack-01/clip.mp4"
+            "https://github.com/kinetik-labs/Kinetik-Wallpapers/releases/download/pack-01/clip.mp4"
         ));
         assert!(!is_trusted_download_url("https://evil.example/clip.mp4"));
         assert!(is_trusted_thumb_url(""));

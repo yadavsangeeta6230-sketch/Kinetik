@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontFamily, FontId, Image, Layout, Mesh, Painter, Pos2, Rect,
     Response, Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, Vec2, pos2, vec2,
 };
-use m7wall_shared::{AccentColor, ThemeMode};
+use kinetikwall_shared::{AccentColor, ThemeMode};
 
 pub const TEXT: Color32 = Color32::from_rgb(241, 245, 249);
 pub const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
@@ -458,7 +458,7 @@ pub fn child(ui: &mut Ui, r: Rect, id: &str) -> Ui {
 
 pub fn icon(ui: &Ui, r: Rect, name: &str) {
     let bytes: &'static [u8] = match name {
-        "mark" => include_bytes!("../../../assets/brand/m7w_mark.svg"),
+        "mark" => include_bytes!("../../../assets/brand/kinetik_mark.svg"),
         "library" => include_bytes!("../../../assets/icons/library.svg"),
         "shaders" => include_bytes!("../../../assets/icons/shaders.svg"),
         "gaming" => include_bytes!("../../../assets/icons/gaming.svg"),

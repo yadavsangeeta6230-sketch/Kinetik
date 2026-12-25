@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use m7wall_shared::{
+use kinetikwall_shared::{
     Config, Kind, Scaling, Wallpaper,
     shaders::{
         ARENA_BUFFER_BYTES, MAX_SHADER_BYTES, VERTEX, VERTEX_HLSL, compile_hlsl,
@@ -144,7 +144,7 @@ impl Gpu {
         })?;
         let info = adapter.get_info();
         let vram = crate::video::dedicated_vram_mb();
-        m7wall_shared::append_log(
+        kinetikwall_shared::append_log(
             "daemon.log",
             "INFO",
             &format!(

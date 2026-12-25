@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use m7wall_shared::{Config, Scaling, Wallpaper};
+use kinetikwall_shared::{Config, Scaling, Wallpaper};
 use windows::{
     Win32::{
         Foundation::{E_POINTER, HMODULE, HWND, RECT, RPC_E_CHANGED_MODE, S_FALSE, S_OK},
@@ -408,7 +408,7 @@ impl Source {
 }
 
 pub(crate) fn file_url_wide(path: &Path) -> Result<Vec<u16>> {
-    let clean = m7wall_shared::regular_path(path);
+    let clean = kinetikwall_shared::regular_path(path);
     let wide: Vec<u16> = clean.as_os_str().encode_wide().collect();
     if wide.len() >= 259 {
         bail!(
@@ -661,7 +661,7 @@ impl DesktopVideo {
                 // Keep last_timestamp unset so DXGI_STATUS_OCCLUDED retries next tick.
                 if !self.occluded_logged {
                     self.occluded_logged = true;
-                    m7wall_shared::append_log(
+                    kinetikwall_shared::append_log(
                         "daemon.log",
                         "WARN",
                         "Video swapchain returned DXGI_STATUS_OCCLUDED; retrying presentation",

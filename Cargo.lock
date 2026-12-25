@@ -2079,13 +2079,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "m7wall-daemon"
-version = "1.1.0"
+name = "kinetikwall-daemon"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bytemuck",
  "interprocess",
- "m7wall-shared",
+ "kinetikwall-shared",
  "png 0.18.1",
  "pollster 0.4.0",
  "raw-window-handle",
@@ -2101,8 +2101,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "m7wall-shared"
-version = "1.1.0"
+name = "kinetikwall-shared"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "ico",
@@ -2115,15 +2115,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "m7wall-studio"
-version = "1.1.0"
+name = "kinetikwall-studio"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bytemuck",
  "eframe",
  "egui_extras",
  "image",
- "m7wall-shared",
+ "kinetikwall-shared",
  "pollster 0.4.0",
  "raw-window-handle",
  "rfd",

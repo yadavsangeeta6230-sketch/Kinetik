@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align2, Button, Color32, ComboBox, CornerRadius, Key, Rect, RichText, ScrollArea, Sense,
     Slider, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
-use m7wall_shared::{
+use kinetikwall_shared::{
     AccentColor, CatalogDownloadState, Command, Fps, HotkeyPreset, Scaling, ThemeMode, Wallpaper,
     catalog, catalog_item_in_library, config_dir, system_executable, validate_local_file,
 };
@@ -571,7 +571,7 @@ impl Studio {
                 .assignments
                 .values()
                 .any(|id| id == &item.id);
-        let active = applied && self.snapshot.telemetry.status == m7wall_shared::RESUME_MESSAGE;
+        let active = applied && self.snapshot.telemetry.status == kinetikwall_shared::RESUME_MESSAGE;
         style::panel(ui.painter(), r, 10);
         let image = rect(
             r.left() + 1.0,
@@ -690,7 +690,7 @@ impl Studio {
                 {
                     let result = system_executable("explorer.exe").and_then(|explorer| {
                         let safe_path = validate_local_file(path, None)?;
-                        let display_path = m7wall_shared::regular_path(&safe_path);
+                        let display_path = kinetikwall_shared::regular_path(&safe_path);
                         let arg = display_path
                             .to_str()
                             .filter(|s| !s.contains('"'))
@@ -747,7 +747,7 @@ impl Studio {
                     let r = rect(stack.left(), stack.top(), w, preview_space);
                     let title_y = r.top();
                     let active = self.snapshot.config.assigned(&self.target) == item.id
-                        && self.snapshot.telemetry.status == m7wall_shared::RESUME_MESSAGE;
+                        && self.snapshot.telemetry.status == kinetikwall_shared::RESUME_MESSAGE;
                     style::clipped_text(
                         ui.painter(),
                         rect(r.left(), title_y, w - if active { 68.0 } else { 1.0 }, 25.0),
@@ -775,8 +775,8 @@ impl Studio {
                     ui.put(
                         logo,
                         egui::Image::from_bytes(
-                            "bytes://m7wall-empty-brand.png",
-                            include_bytes!("../../../assets/brand/m7wall_logo_512.png"),
+                            "bytes://kinetikwall-empty-brand.png",
+                            include_bytes!("../../../assets/brand/kinetik_logo_512.png"),
                         )
                         .fit_to_exact_size(logo.size()),
                     );
@@ -1118,7 +1118,7 @@ impl Studio {
                     self.external_error(error.to_string());
                 }
                 if ui.button("Open diagnostic logs").clicked()
-                    && let Err(error) = m7wall_shared::logs_dir().and_then(|path| {
+                    && let Err(error) = kinetikwall_shared::logs_dir().and_then(|path| {
                         std::fs::create_dir_all(&path)?;
                         let explorer = system_executable("explorer.exe")?;
                         Process::new(explorer).arg(path).spawn()?;
@@ -1129,8 +1129,8 @@ impl Studio {
                 }
                 if ui.button("Copy bug report").clicked() {
                     let snap = self.connected.then_some(&self.snapshot);
-                    let report = m7wall_shared::build_support_report(
-                        m7wall_shared::updater::CURRENT_VERSION,
+                    let report = kinetikwall_shared::build_support_report(
+                        kinetikwall_shared::updater::CURRENT_VERSION,
                         snap,
                     );
                     ui.ctx().copy_text(report);
@@ -1146,7 +1146,7 @@ impl Studio {
             ui.label(
                 RichText::new(format!(
                     "Kinetik Wall v{} · by Kinetik Labs",
-                    m7wall_shared::updater::CURRENT_VERSION
+                    kinetikwall_shared::updater::CURRENT_VERSION
                 ))
                 .color(TEXT),
             );

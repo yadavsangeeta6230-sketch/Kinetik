@@ -1,5 +1,5 @@
 [package]
-name = "m7wall-daemon"
+name = "kinetikwall-daemon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 build = "../winres.rs"
 
 [dependencies]
-m7wall-shared.workspace = true
+kinetikwall-shared.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 interprocess = "2.4"

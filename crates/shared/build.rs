@@ -10,7 +10,7 @@ const ACCENT: &str = r##"<path d="M16.9 5.5 10.6 12l6.6 6.5" fill="none" stroke=
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let brand = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../../assets/brand");
-    let source = brand.join("m7w_mark.svg");
+    let source = brand.join("kinetik_mark.svg");
     println!("cargo:rerun-if-changed={}", source.display());
     let mark = fs::read_to_string(source)?;
     let start = mark.find('>').ok_or("Missing SVG root")? + 1;
@@ -43,8 +43,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         Ok(pixmap.encode_png()?)
     };
-    write_if_changed(brand.join("m7wall_logo_512.png"), &render(&app_tree, 512)?)?;
-    write_if_changed(brand.join("m7wall_tray.png"), &render(&tray_tree, 32)?)?;
+    write_if_changed(brand.join("kinetik_logo_512.png"), &render(&app_tree, 512)?)?;
+    write_if_changed(brand.join("kinetik_tray.png"), &render(&tray_tree, 32)?)?;
     let mut directory = ico::IconDir::new(ico::ResourceType::Icon);
     for size in [16, 24, 32, 48, 64, 256] {
         let image = ico::IconImage::read_png(Cursor::new(render(&app_tree, size)?))?;
@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut icon = Vec::new();
     directory.write(&mut icon)?;
-    write_if_changed(brand.join("m7wall_app.ico"), &icon)?;
+    write_if_changed(brand.join("kinetik_app.ico"), &icon)?;
     Ok(())
 }
 

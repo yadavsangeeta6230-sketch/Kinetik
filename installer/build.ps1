@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$DxcDirectory = $env:M7WALL_DXC_DIR,
-    [string]$InnoCompiler = $env:M7WALL_ISCC,
+    [string]$DxcDirectory = $env:KINETIK_DXC_DIR,
+    [string]$InnoCompiler = $env:KINETIK_ISCC,
     [switch]$SkipDxcBundle
 )
 
@@ -67,7 +67,7 @@ function Resolve-InnoCompiler {
         }
     }
 
-    throw "ISCC.exe was not found on PATH or standard Inno Setup 6/7 install paths. Pass -InnoCompiler or set M7WALL_ISCC."
+    throw "ISCC.exe was not found on PATH or standard Inno Setup 6/7 install paths. Pass -InnoCompiler or set KINETIK_ISCC."
 }
 
 function Ensure-DxcToolchain {
@@ -90,7 +90,7 @@ function Ensure-DxcToolchain {
     }
 
     New-Item -ItemType Directory -Force -Path $Directory | Out-Null
-    $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("m7wall-dxc-" + [guid]::NewGuid().ToString("N"))
+    $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("kinetikwall-dxc-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
     try {
         if (-not (Test-Path -LiteralPath (Join-Path $Directory "dxc.exe") -PathType Leaf) -or
@@ -129,8 +129,8 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $target = "x86_64-pc-windows-msvc"
 $release = Join-Path $root "target\$target\release"
 $dist = [System.IO.Path]::GetFullPath((Join-Path $root "dist"))
-$stage = [System.IO.Path]::GetFullPath((Join-Path $dist "M7Wallpaper-Release"))
-$script = Join-Path $PSScriptRoot "M7Wallpaper.iss"
+$stage = [System.IO.Path]::GetFullPath((Join-Path $dist "KinetikWall-Release"))
+$script = Join-Path $PSScriptRoot "KinetikWall.iss"
 $setupExe = Join-Path $dist "KinetikWall-Setup.exe"
 
 if (-not $DxcDirectory) {
@@ -165,7 +165,7 @@ try {
         "-C",
         "target-feature=+crt-static",
         "--remap-path-prefix=$HOME=/home",
-        "--remap-path-prefix=$root=/M7Wall"
+        "--remap-path-prefix=$root=/KinetikWall"
     ) | Where-Object { $_ }) -join [char]31
     & cargo build --manifest-path (Join-Path $root "Cargo.toml") --target-dir (Join-Path $root "target") --workspace --release --locked --target $target
 } finally {
@@ -175,7 +175,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Cargo release build failed with exit code $LASTEXITCODE"
 }
 
-foreach ($exe in @("m7wall-daemon.exe", "m7wall-studio.exe")) {
+foreach ($exe in @("kinetikwall-daemon.exe", "kinetikwall-studio.exe")) {
     $baseFiles[$exe] = (Resolve-Path -LiteralPath (Join-Path $release $exe)).Path
 }
 

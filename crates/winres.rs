@@ -4,7 +4,7 @@ fn main() -> std::io::Result<()> {
     let assets =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo sets the manifest directory"))
             .join("../../assets/brand");
-    let icon = assets.join("m7wall_app.ico");
+    let icon = assets.join("kinetik_app.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resources = winres::WindowsResource::new();

@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use m7wall_shared::Telemetry;
+use kinetikwall_shared::Telemetry;
 use windows::{
     Win32::{
         Foundation::FILETIME,

@@ -52,7 +52,7 @@ pub(crate) fn plan(
     fps: Option<f32>,
     lite: bool,
 ) -> Option<Plan> {
-    let (cache, width, height) = m7wall_shared::playback_cache::proxy_path(
+    let (cache, width, height) = kinetikwall_shared::playback_cache::proxy_path(
         source,
         [source_width, source_height],
         [target_width, target_height],
@@ -150,7 +150,7 @@ fn find_ffmpeg() -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&paths) {
         let candidate = dir.join("ffmpeg.exe");
-        if let Ok(valid) = m7wall_shared::validate_local_file(&candidate, None) {
+        if let Ok(valid) = kinetikwall_shared::validate_local_file(&candidate, None) {
             return Some(valid);
         }
     }
@@ -159,7 +159,7 @@ fn find_ffmpeg() -> Option<PathBuf> {
 
 fn encode_with_ffmpeg(ffmpeg: &Path, job: &Job, output: &Path) -> Result<()> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let source = m7wall_shared::validate_local_file(&job.source, None)?;
+    let source = kinetikwall_shared::validate_local_file(&job.source, None)?;
     let vf = format!(
         "scale={}:{}:flags=bilinear,format=yuv420p",
         job.width, job.height

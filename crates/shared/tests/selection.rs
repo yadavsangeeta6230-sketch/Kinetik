@@ -1,4 +1,4 @@
-use m7wall_shared::{Config, Display, Scaling};
+use kinetikwall_shared::{Config, Display, Scaling};
 
 #[test]
 fn a_monitor_can_play_without_a_global_wallpaper() {

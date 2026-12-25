@@ -35,7 +35,6 @@ use windows::{
 const RUN_KEY: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const TASK_NAME: &str = "\\KinetikWall";
 const APP_NAME: windows::core::PCWSTR = w!("Kinetik Wall");
-const LEGACY_APP_NAME: windows::core::PCWSTR = w!("M7Wall");
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Display {
@@ -304,7 +303,6 @@ pub fn set_startup(exe: Option<&Path>) -> anyhow::Result<()> {
         );
         match register_scheduled_task(&validated_exe) {
             Ok(()) => {
-                delete_startup_value(LEGACY_APP_NAME)?;
                 delete_startup_value(APP_NAME)?;
             }
             Err(task_err) => {
@@ -313,7 +311,6 @@ pub fn set_startup(exe: Option<&Path>) -> anyhow::Result<()> {
                         "Could not register logon task ({task_err:#}) or HKCU Run startup value"
                     )
                 })?;
-                delete_startup_value(LEGACY_APP_NAME)?;
             }
         }
     } else {
@@ -327,7 +324,6 @@ pub fn set_startup(exe: Option<&Path>) -> anyhow::Result<()> {
             }
         }
         delete_startup_value(APP_NAME)?;
-        delete_startup_value(LEGACY_APP_NAME)?;
     }
     Ok(())
 }

@@ -37,7 +37,7 @@ jobs:
         run: cargo check --workspace --locked --target x86_64-pc-windows-msvc
 
       - name: Test shared settings
-        run: cargo test -p m7wall-shared --locked --target x86_64-pc-windows-msvc
+        run: cargo test -p kinetikwall-shared --locked --target x86_64-pc-windows-msvc
 
       - name: Build release executables
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v'))

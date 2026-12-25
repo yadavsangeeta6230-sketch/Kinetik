@@ -519,10 +519,10 @@ impl Config {
 }
 
 pub fn config_dir() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("M7WALL_CONFIG_DIR") {
+    if let Some(path) = std::env::var_os("KINETIK_CONFIG_DIR") {
         anyhow::ensure!(
             !path.is_empty() && !has_control_or_nul(&path),
-            "Invalid M7WALL_CONFIG_DIR"
+            "Invalid KINETIK_CONFIG_DIR"
         );
         return Ok(path.into());
     }
@@ -1161,7 +1161,7 @@ pub struct Reply {
 }
 
 fn pipe_name() -> Result<String> {
-    let name = std::env::var("M7WALL_PIPE_NAME").unwrap_or_else(|_| PIPE_NAME.to_string());
+    let name = std::env::var("KINETIK_PIPE_NAME").unwrap_or_else(|_| PIPE_NAME.to_string());
     if name.is_empty()
         || name.len() > 64
         || !name
@@ -1169,7 +1169,7 @@ fn pipe_name() -> Result<String> {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
         || name.contains("..")
     {
-        bail!("Invalid M7WALL_PIPE_NAME");
+        bail!("Invalid KINETIK_PIPE_NAME");
     }
     Ok(name)
 }
@@ -1367,7 +1367,7 @@ mod tests {
             title: "sharingan-edit-snapyt-app".into(),
             kind: Kind::Mp4,
             path: Some(PathBuf::from(
-                r"C:\Users\Demo\AppData\Local\M7Wall\catalog-downloads\sharingan-edit-snapyt-app.mp4",
+                r"C:\Users\Demo\AppData\Local\KinetikWall\catalog-downloads\sharingan-edit-snapyt-app.mp4",
             )),
             favorite: false,
             width: 1280,

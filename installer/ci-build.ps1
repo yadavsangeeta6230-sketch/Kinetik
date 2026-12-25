@@ -9,7 +9,7 @@ function Get-VerifiedDownload($Url, $Path, $ExpectedHash) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$tools = Join-Path $env:RUNNER_TEMP 'M7Wallpaper-packaging'
+$tools = Join-Path $env:RUNNER_TEMP 'KinetikWall-packaging'
 New-Item -ItemType Directory -Path $tools -Force | Out-Null
 
 $innoInstaller = Join-Path $tools 'innosetup.exe'
@@ -64,7 +64,7 @@ if (-not $install.WaitForExit(120000)) {
 if ($install.ExitCode -ne 0) { throw "Kinetik Wall installation failed: $($install.ExitCode)" }
 
 $app = Join-Path $env:LOCALAPPDATA 'Programs\KinetikWall'
-$stage = Join-Path $dist 'M7Wallpaper-Release'
+$stage = Join-Path $dist 'KinetikWall-Release'
 foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
     $relative = $file.FullName.Substring($stage.Length + 1)
     if ((Get-FileHash -LiteralPath (Join-Path $app $relative)).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
@@ -72,7 +72,7 @@ foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
     }
 }
 
-$expectedDaemon = Join-Path $app 'm7wall-daemon.exe'
+$expectedDaemon = Join-Path $app 'kinetikwall-daemon.exe'
 $task = Get-ScheduledTask -TaskName 'KinetikWall' -ErrorAction SilentlyContinue
 if ($task) {
     if ($task.State -eq 'Disabled' -or $task.Actions.Execute -ne $expectedDaemon -or
@@ -90,7 +90,7 @@ if ($task) {
     Write-Host 'Installed file hashes and HKCU Run startup fallback verified.'
 }
 
-$daemonExe = Join-Path $app 'm7wall-daemon.exe'
+$daemonExe = Join-Path $app 'kinetikwall-daemon.exe'
 if (Test-Path -LiteralPath $daemonExe) {
     Start-Process -FilePath $daemonExe -ArgumentList '--exit' -WindowStyle Hidden | Out-Null
     Start-Sleep -Milliseconds 600
@@ -99,7 +99,7 @@ $uninstaller = Join-Path $app 'unins000.exe'
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList $arguments -PassThru -WindowStyle Hidden
 if (-not $uninstall.WaitForExit(120000)) {
     Stop-Process -Id $uninstall.Id -Force -ErrorAction SilentlyContinue
-    throw 'M7Wallpaper uninstall timed out after 120s'
+    throw 'Kinetik Wall uninstall timed out after 120s'
 }
 $remainingTask = Get-ScheduledTask -TaskName 'KinetikWall' -ErrorAction SilentlyContinue
 $remainingRunValue = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'KinetikWall' -ErrorAction SilentlyContinue).KinetikWall

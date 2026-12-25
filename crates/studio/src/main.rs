@@ -24,7 +24,7 @@ use std::{
 use eframe::egui::{
     self, Align2, Color32, Context, Image, Rect, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
-use m7wall_shared::{
+use kinetikwall_shared::{
     CatalogDownloadState, Command, Config, Reply, Snapshot, Wallpaper, append_log, catalog,
     catalog_item_in_library, config_dir, diagnostics, dpi_awareness, send, updater,
     validate_thumbnail_path,
@@ -253,7 +253,7 @@ fn launch() -> eframe::Result {
             );
             show_info_message(
                 "Kinetik Wall is already running in the background.\n\n\
-                 If the window does not appear, end m7wall-studio.exe in Task Manager and try again.",
+                 If the window does not appear, end kinetikwall-studio.exe in Task Manager and try again.",
             );
         }
         return Ok(());
@@ -384,7 +384,7 @@ fn build_native_options(transparent: bool, backends: wgpu::Backends) -> eframe::
         });
     }
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!(
-        "../../../assets/brand/m7wall_logo_512.png"
+        "../../../assets/brand/kinetik_logo_512.png"
     )) {
         options.viewport = options.viewport.with_icon(icon);
     }
@@ -458,7 +458,7 @@ fn is_existing_studio_process(hwnd: HWND) -> bool {
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         path.rsplit(['\\', '/'])
             .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("m7wall-studio.exe"))
+            .is_some_and(|name| name.eq_ignore_ascii_case("kinetikwall-studio.exe"))
     }
 }
 
@@ -491,7 +491,7 @@ fn find_existing_studio_window() -> Option<HWND> {
 fn focus_existing_studio() -> bool {
     for _ in 0..20 {
         if let Some(window) = find_existing_studio_window() {
-            // SAFETY: `window` was verified to belong to another `m7wall-studio.exe` process.
+            // SAFETY: `window` was verified to belong to another `kinetikwall-studio.exe` process.
             unsafe {
                 let _ = ShowWindow(window, SW_RESTORE);
                 let _ = SetForegroundWindow(window);
@@ -1094,8 +1094,8 @@ impl Studio {
         ui.put(
             mark,
             Image::from_bytes(
-                "bytes://m7wall-brand-header.png",
-                include_bytes!("../../../assets/brand/m7wall_logo_512.png"),
+                "bytes://kinetikwall-brand-header.png",
+                include_bytes!("../../../assets/brand/kinetik_logo_512.png"),
             )
             .fit_to_exact_size(mark.size())
             .corner_radius(7),
@@ -1534,7 +1534,7 @@ fn connection(
 }
 
 fn start_daemon() -> anyhow::Result<Child> {
-    let exe = std::env::current_exe()?.with_file_name("m7wall-daemon.exe");
+    let exe = std::env::current_exe()?.with_file_name("kinetikwall-daemon.exe");
     let child = Process::new(exe)
         .creation_flags(0x08000000)
         .stdin(Stdio::null())
@@ -1545,7 +1545,7 @@ fn start_daemon() -> anyhow::Result<Child> {
 }
 
 fn last_daemon_log() -> Option<String> {
-    let path: PathBuf = config_dir().ok()?.join("m7wall.log");
+    let path: PathBuf = config_dir().ok()?.join("kinetikwall.log");
     let contents = fs::read_to_string(path).ok()?;
     contents
         .lines()

@@ -156,7 +156,7 @@ impl Governor {
             self.fullscreen = pause_fullscreen && fullscreen_app_running();
             self.battery = pause_battery && battery_saver_on();
             if self.fullscreen != prev_fs {
-                m7wall_shared::append_log(
+                kinetikwall_shared::append_log(
                     "daemon.log",
                     "INFO",
                     if self.fullscreen {
@@ -167,7 +167,7 @@ impl Governor {
                 );
             }
             if self.battery != prev_bat {
-                m7wall_shared::append_log(
+                kinetikwall_shared::append_log(
                     "daemon.log",
                     "INFO",
                     if self.battery {
@@ -236,7 +236,7 @@ pub(crate) fn is_hwnd_occluded(wallpaper_hwnd: HWND) -> bool {
         unsafe extern "system" fn check_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
             // SAFETY: `lparam` points to stack-owned `Search` for the duration of `EnumWindows`.
             let search = unsafe { &mut *(lparam.0 as *mut Search) };
-            if hwnd == search.wallpaper_hwnd || is_m7wall_window(hwnd) {
+            if hwnd == search.wallpaper_hwnd || is_kinetik_window(hwnd) {
                 return BOOL(1);
             }
             if is_desktop_shell_window(hwnd) {
@@ -322,7 +322,7 @@ fn is_ignored_system_overlay(hwnd: HWND) -> bool {
     )
 }
 
-fn is_m7wall_window(hwnd: HWND) -> bool {
+fn is_kinetik_window(hwnd: HWND) -> bool {
     let mut pid = 0u32;
     // SAFETY: `pid` and `buf` are valid stack-allocated outputs for process inspection.
     unsafe {
@@ -352,7 +352,7 @@ fn is_m7wall_window(hwnd: HWND) -> bool {
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         path.rsplit(['\\', '/'])
             .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("m7wall-studio.exe"))
+            .is_some_and(|name| name.eq_ignore_ascii_case("kinetikwall-studio.exe"))
     }
 }
 
@@ -430,7 +430,7 @@ fn fullscreen_app_running() -> bool {
         if foreground.0.is_null()
             || !IsWindowVisible(foreground).as_bool()
             || IsIconic(foreground).as_bool()
-            || is_m7wall_window(foreground)
+            || is_kinetik_window(foreground)
         {
             return false;
         }

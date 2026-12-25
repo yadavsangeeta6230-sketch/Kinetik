@@ -872,7 +872,7 @@ mod tests {
     fn arena_uniforms_matches_hlsl_b1_byte_size() {
         assert_eq!(
             std::mem::size_of::<ArenaUniforms>(),
-            m7wall_shared::shaders::ARENA_BUFFER_BYTES
+            kinetikwall_shared::shaders::ARENA_BUFFER_BYTES
         );
     }
 

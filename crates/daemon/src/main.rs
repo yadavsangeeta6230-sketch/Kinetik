@@ -25,7 +25,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use m7wall_shared::{
+use kinetikwall_shared::{
     ALL_DISPLAYS, CatalogDownloadEntry, CatalogDownloadState, Command, Config, Display, Fps,
     HotkeyPreset, Kind, RESUME_MESSAGE, Reply, Scaling, Snapshot, Wallpaper, append_log, catalog,
     catalog_item_in_library, config_dir, config_path, displays, dpi_awareness, listen,
@@ -59,13 +59,13 @@ fn main() {
     std::panic::set_hook(Box::new(|info| {
         let message = info.to_string();
         append_log("daemon.log", "PANIC", &message);
-        m7wall_shared::diagnostics::record_pending_crash("daemon", "PANIC", &message);
+        kinetikwall_shared::diagnostics::record_pending_crash("daemon", "PANIC", &message);
     }));
     dpi_awareness();
     if let Err(error) = run() {
         let detail = format!("{error:#}");
         log_error(&detail);
-        m7wall_shared::diagnostics::record_pending_crash("daemon", "ERROR", &detail);
+        kinetikwall_shared::diagnostics::record_pending_crash("daemon", "ERROR", &detail);
         let _ = writeln!(std::io::stderr(), "{detail}");
         std::process::exit(1);
     }
@@ -386,10 +386,10 @@ fn log_error(error: &str) {
     append_log("daemon.log", "ERROR", error);
     if let Ok(dir) = config_dir() {
         let _ = fs::create_dir_all(&dir);
-        let path = dir.join("m7wall.log");
+        let path = dir.join("kinetikwall.log");
         // Keep the log bounded so it can never grow without limit.
         if fs::metadata(&path).is_ok_and(|meta| meta.len() > 1_000_000) {
-            let _ = fs::rename(&path, dir.join("m7wall.log.old"));
+            let _ = fs::rename(&path, dir.join("kinetikwall.log.old"));
         }
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
             let _ = writeln!(file, "{error}");
@@ -548,7 +548,7 @@ impl Tray {
             }
         }));
         let mut reader = png::Decoder::new(Cursor::new(include_bytes!(
-            "../../../assets/brand/m7wall_tray.png"
+            "../../../assets/brand/kinetik_tray.png"
         )))
         .read_info()?;
         let mut bytes = vec![0; reader.output_buffer_size().context("Invalid tray icon")?];
@@ -568,7 +568,7 @@ impl Tray {
 }
 
 fn open_studio() -> Result<()> {
-    Process::new(std::env::current_exe()?.with_file_name("m7wall-studio.exe"))
+    Process::new(std::env::current_exe()?.with_file_name("kinetikwall-studio.exe"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -1573,12 +1573,12 @@ fn library_contains_path(library: &[Wallpaper], candidate: Option<&Path>) -> boo
     let Some(candidate) = candidate else {
         return false;
     };
-    let candidate = m7wall_shared::regular_path(candidate)
+    let candidate = kinetikwall_shared::regular_path(candidate)
         .to_string_lossy()
         .into_owned();
     library.iter().any(|existing| {
         existing.path.as_ref().is_some_and(|path| {
-            m7wall_shared::regular_path(path)
+            kinetikwall_shared::regular_path(path)
                 .to_string_lossy()
                 .eq_ignore_ascii_case(&candidate)
         })

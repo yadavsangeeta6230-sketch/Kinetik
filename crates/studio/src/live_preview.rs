@@ -12,7 +12,7 @@ use eframe::{
     egui::{CornerRadius, Rect, Ui, epaint::PaintCallbackInfo},
     egui_wgpu::{Callback, CallbackResources, CallbackTrait, RenderState, ScreenDescriptor},
 };
-use m7wall_shared::{
+use kinetikwall_shared::{
     Kind, Scaling, Snapshot, Wallpaper,
     shaders::{
         MAX_SHADER_BYTES, VERTEX, VERTEX_HLSL, compile_hlsl, find_precompiled_spirv, read_hlsl,

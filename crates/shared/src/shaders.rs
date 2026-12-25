@@ -180,7 +180,7 @@ pub fn find_dxc_candidates() -> Vec<PathBuf> {
     {
         push(dir.join("tools/dxc/dxc.exe"));
     }
-    if let Some(custom) = std::env::var_os("M7WALL_DXC") {
+    if let Some(custom) = std::env::var_os("KINETIK_DXC") {
         push(PathBuf::from(custom));
     }
     if let Some(sdk) = std::env::var_os("VULKAN_SDK") {

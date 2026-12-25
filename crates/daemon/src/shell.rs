@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use m7wall_shared::Display;
+use kinetikwall_shared::Display;
 use windows::{
     Win32::{
         Foundation::{ERROR_ACCESS_DENIED, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -21,8 +21,8 @@ pub const WAKE: u32 = WM_APP + 7;
 pub const REFRESH: u32 = WM_APP + 9;
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
-const EVENTS_CLASS: PCWSTR = w!("M7WallEvents");
-const SURFACE_CLASS: PCWSTR = w!("M7WallFrame");
+const EVENTS_CLASS: PCWSTR = w!("KinetikWallEvents");
+const SURFACE_CLASS: PCWSTR = w!("KinetikWallFrame");
 
 unsafe extern "system" fn event_wnd(
     hwnd: HWND,
@@ -95,7 +95,7 @@ impl Events {
                 }) == 0
                 {
                     bail!(
-                        "Register M7Wall window class: {}",
+                        "Register Kinetik Wall window class: {}",
                         windows::core::Error::from_win32()
                     );
                 }
@@ -107,7 +107,7 @@ impl Events {
             let hwnd = CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 EVENTS_CLASS,
-                w!("M7Wall events"),
+                w!("KinetikWall events"),
                 WS_POPUP,
                 0,
                 0,
@@ -400,7 +400,7 @@ pub fn wallpaper_window(host: HWND, bounds: Bounds) -> Result<Window> {
         let hwnd = CreateWindowExW(
             WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
             SURFACE_CLASS,
-            w!("M7Wall wallpaper"),
+            w!("KinetikWall wallpaper"),
             WS_CHILD | WS_DISABLED | WS_CLIPSIBLINGS,
             0,
             0,

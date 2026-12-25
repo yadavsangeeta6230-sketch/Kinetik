@@ -82,7 +82,7 @@ impl VideoPreview {
                 ctx: &ctx,
             };
             if let Some((cache, _, _)) =
-                display.and_then(|d| m7wall_shared::playback_cache::proxy_path(&path, size, d))
+                display.and_then(|d| kinetikwall_shared::playback_cache::proxy_path(&path, size, d))
                 && cache.is_file()
             {
                 let _ = run_preview(&cache, size, &state);
@@ -126,7 +126,7 @@ impl VideoPreview {
                 texture.set(image, TextureOptions::LINEAR);
             } else {
                 self.texture = Some(ui.ctx().load_texture(
-                    "m7wall-live-video-preview",
+                    "kinetikwall-live-video-preview",
                     image,
                     TextureOptions::LINEAR,
                 ));
@@ -440,7 +440,7 @@ impl Source {
 }
 
 fn preview_file_url(path: &Path) -> Result<BSTR> {
-    let clean = m7wall_shared::regular_path(path);
+    let clean = kinetikwall_shared::regular_path(path);
     let wide: Vec<u16> = clean.as_os_str().encode_wide().collect();
     if wide.len() >= 259 {
         anyhow::bail!(

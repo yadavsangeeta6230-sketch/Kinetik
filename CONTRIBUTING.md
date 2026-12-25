@@ -1,13 +1,14 @@
-# Contributing
+# Contributing to Kinetik Wall
 
-Thanks for helping improve M7Wallpaper. The project currently targets Windows x64 and Rust 2024.
+Thanks for contributing!
 
-Before opening a pull request:
+## Quick checks before opening a PR
 
-1. Fresh installs automatically seed the 3 shipped example shaders (`anime_multiverse`, `nebula_drift`, `synthwave_grid`) into the library once; do not add unapproved wallpaper samples or shader presets.
-2. Keep playback and the tray in the daemon. Studio stays a separate process and sends changes over the shared named pipe.
-3. Validate imported media and shaders before replacing the active wallpaper.
-4. Keep generated branding reproducible from `assets/brand/m7w_mark.svg`.
-5. Avoid resource-use claims unless they come from measured playback through the built executables.
+```powershell
+cargo fmt --all -- --check
+cargo check --workspace --locked --target x86_64-pc-windows-msvc
+cargo test -p kinetikwall-shared --locked --target x86_64-pc-windows-msvc
+cargo build --workspace --release --locked --target x86_64-pc-windows-msvc
+```
 
-Build and formatting commands are in the [README](README.md). Record Windows version, GPU, display resolution, and sampling method when reporting runtime or performance results. Current measured numbers are in the README's Performance section.
+Keep the daemon (`kinetikwall-daemon`) and studio (`kinetikwall-studio`) separated over named-pipe IPC, avoid introducing browser engines, and keep changes minimal and tested.

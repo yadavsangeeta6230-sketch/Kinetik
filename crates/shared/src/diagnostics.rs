@@ -38,11 +38,11 @@ const CONNECT_TIMEOUT_MS: i32 = 2_000;
 const IO_TIMEOUT_MS: i32 = 3_000;
 
 fn firebase_project_id() -> &'static str {
-    option_env!("M7WALL_FIREBASE_PROJECT_ID").unwrap_or(DEFAULT_FIREBASE_PROJECT_ID)
+    option_env!("KINETIK_FIREBASE_PROJECT_ID").unwrap_or(DEFAULT_FIREBASE_PROJECT_ID)
 }
 
 fn firebase_database_id() -> &'static str {
-    option_env!("M7WALL_FIREBASE_DATABASE_ID").unwrap_or(DEFAULT_FIREBASE_DATABASE_ID)
+    option_env!("KINETIK_FIREBASE_DATABASE_ID").unwrap_or(DEFAULT_FIREBASE_DATABASE_ID)
 }
 
 /// Strictly validates that telemetry requests only ever hit `firestore.googleapis.com` over HTTPS.
@@ -494,7 +494,7 @@ pub fn spawn_background_sync(
         return;
     }
     let _ = thread::Builder::new()
-        .name("m7wall-diag".into())
+        .name("kinetikwall-diag".into())
         .spawn(move || {
             let _ = run_sync_once(&snapshot, &current_version, &gpu_backend, &gpu_vendor);
         });
@@ -686,7 +686,7 @@ fn winhttp_request(method: &str, path: &str, body: Option<&[u8]>) -> Result<(u32
     if !is_trusted_telemetry_url(&full_url) {
         bail!("Blocked untrusted telemetry URL");
     }
-    let agent = wide_null(&format!("M7Wallpaper/{}", crate::updater::CURRENT_VERSION));
+    let agent = wide_null(&format!("KinetikWall/{}", crate::updater::CURRENT_VERSION));
     // SAFETY: Creates a WinHTTP session with OS proxy auto-detection.
     let session = WinHttpHandle(unsafe {
         WinHttpOpen(
@@ -865,7 +865,7 @@ mod tests {
             "http://firestore.googleapis.com/v1/test"
         ));
         assert!(!is_trusted_telemetry_url(
-            "https://api.github.com/repos/aamir-dev7/M7Wall"
+            "https://api.github.com/repos/yadavsangeeta6230-sketch/Kinetik"
         ));
         assert!(!is_trusted_telemetry_url(
             "https://firestore.googleapis.com@evil.example/v1"
