@@ -890,7 +890,7 @@ impl Daemon {
                 >= Duration::from_secs(u64::from(self.config.auto_rotate_minutes) * 60)
         {
             self.last_rotate = now;
-            let _ = self.apply(Command::Next);
+            let _ = self.run_command(Command::Next);
             return;
         }
         let Some(engine) = &mut self.engine else {
