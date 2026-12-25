@@ -36,11 +36,29 @@ use windows::Win32::{
 use crate::{arena, governor, shell::Bounds};
 
 const OCCLUSION_POLL_INTERVAL: Duration = Duration::from_millis(300);
+const KWALL_BUFFER_BYTES: u64 = 48; // 3 * float4
+
+struct KwallPayload {
+    photo: Option<(u32, u32, Vec<u8>)>,
+    aux: Option<(u32, u32, Vec<u8>)>,
+    img_size: [f32; 2],
+}
 
 enum Code {
-    Wgsl { source: String, uses_arena: bool },
-    SpirV { words: Vec<u32>, uses_arena: bool },
-    Hlsl { source: String, uses_arena: bool },
+    Wgsl {
+        source: String,
+        uses_arena: bool,
+    },
+    SpirV {
+        words: Vec<u32>,
+        uses_arena: bool,
+        kwall: Option<Box<KwallPayload>>,
+    },
+    Hlsl {
+        source: String,
+        uses_arena: bool,
+        kwall: Option<Box<KwallPayload>>,
+    },
 }
 
 impl Code {
@@ -52,11 +70,63 @@ impl Code {
         }
     }
 
+    fn kwall(&self) -> Option<&KwallPayload> {
+        match self {
+            Self::Hlsl { kwall, .. } | Self::SpirV { kwall, .. } => kwall.as_deref(),
+            _ => None,
+        }
+    }
+
+    fn load_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+        let img = image::open(path).ok()?.to_rgba8();
+        let (w, h) = img.dimensions();
+        Some((w, h, img.into_raw()))
+    }
+
     fn read(item: &Wallpaper, allow_passthrough: bool) -> Result<Self> {
         let path = item
             .path
             .as_deref()
             .context("Wallpaper source file is unavailable")?;
+        if item.kind == Kind::Kwall {
+            let manifest_path = validate_local_file(path, Some(MAX_SHADER_BYTES))?;
+            let (manifest, dir) = crate::kwall::read_manifest(&manifest_path)?;
+            let shader_path = validate_local_file(&dir.join(&manifest.shader), Some(MAX_SHADER_BYTES))?;
+            let source = read_hlsl(&shader_path)?;
+            let photo = manifest.photo.as_ref().and_then(|n| {
+                let p = validate_local_file(&dir.join(n), Some(64 * 1024 * 1024)).ok()?;
+                Self::load_rgba(&p)
+            });
+            let aux = manifest.aux.as_ref().and_then(|n| {
+                let p = validate_local_file(&dir.join(n), Some(64 * 1024 * 1024)).ok()?;
+                Self::load_rgba(&p)
+            });
+            let payload = Some(Box::new(KwallPayload {
+                photo,
+                aux,
+                img_size: [manifest.width.max(1) as f32, manifest.height.max(1) as f32],
+            }));
+            if let Some(words) = find_precompiled_spirv(&shader_path) {
+                return Ok(Self::SpirV {
+                    words,
+                    uses_arena: false,
+                    kwall: payload,
+                });
+            }
+            return match compile_hlsl(&shader_path) {
+                Ok(words) => Ok(Self::SpirV {
+                    words,
+                    uses_arena: false,
+                    kwall: payload,
+                }),
+                Err(_) if allow_passthrough => Ok(Self::Hlsl {
+                    source,
+                    uses_arena: false,
+                    kwall: payload,
+                }),
+                Err(dxc_err) => Err(dxc_err),
+            };
+        }
         let path = validate_local_file(path, Some(MAX_SHADER_BYTES))?;
         if item.kind == Kind::Wgsl {
             let source = fs::read_to_string(&path).context("Shader file must be valid UTF-8")?;
@@ -67,14 +137,26 @@ impl Code {
         let source = read_hlsl(&path)?;
         let uses_arena = uses_arena_buffer(&source);
         if let Some(words) = find_precompiled_spirv(&path) {
-            return Ok(Self::SpirV { words, uses_arena });
+            return Ok(Self::SpirV {
+                words,
+                uses_arena,
+                kwall: None,
+            });
         }
         match compile_hlsl(&path) {
-            Ok(words) => Ok(Self::SpirV { words, uses_arena }),
+            Ok(words) => Ok(Self::SpirV {
+                words,
+                uses_arena,
+                kwall: None,
+            }),
             Err(_) if allow_passthrough => {
                 // Universal Windows fallback: compile HLSL in-process via built-in d3dcompiler_47.dll
                 // when no SPIR-V-capable dxc.exe is present on the user's machine.
-                Ok(Self::Hlsl { source, uses_arena })
+                Ok(Self::Hlsl {
+                    source,
+                    uses_arena,
+                    kwall: None,
+                })
             }
             Err(dxc_err) => Err(dxc_err),
         }
@@ -169,7 +251,44 @@ pub struct Shader {
     pipeline: RenderPipeline,
     uniforms: Buffer,
     arena_buffer: Option<Buffer>,
+    kwall_buffer: Option<Buffer>,
+    kwall_img_size: [f32; 2],
     group: BindGroup,
+    tex_group: Option<BindGroup>,
+    sampler_group: Option<BindGroup>,
+    _textures: Vec<Texture>,
+}
+
+fn upload_rgba_texture(gpu: &Gpu, pixels: Option<&(u32, u32, Vec<u8>)>) -> Texture {
+    let fallback = (1u32, 1u32, vec![0u8, 0, 0, 255]);
+    let (w, h, data) = pixels.unwrap_or(&fallback);
+    let size = Extent3d {
+        width: (*w).max(1),
+        height: (*h).max(1),
+        depth_or_array_layers: 1,
+    };
+    let tex = gpu.device.create_texture(&TextureDescriptor {
+        label: Some("Kwall texture"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    gpu.queue.write_texture(
+        tex.as_image_copy(),
+        data,
+        TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * size.width),
+            rows_per_image: Some(size.height),
+        },
+        size,
+    );
+    tex
 }
 
 impl Shader {
@@ -180,6 +299,9 @@ impl Shader {
             .contains(Features::PASSTHROUGH_SHADERS);
         let code = Code::read(item, allow_passthrough)?;
         let wants_arena = code.uses_arena();
+        let kwall_payload = code.kwall();
+        let wants_kwall = kwall_payload.is_some();
+        let kwall_img_size = kwall_payload.map_or([1920.0, 1080.0], |k| k.img_size);
         let d = &gpu.device;
         let errors = d.push_error_scope(ErrorFilter::Validation);
         let (vertex, fragment) = match &code {
@@ -244,6 +366,14 @@ impl Shader {
                 mapped_at_creation: false,
             })
         });
+        let kwall_buffer = wants_kwall.then(|| {
+            d.create_buffer(&BufferDescriptor {
+                label: Some("Kwall state"),
+                size: KWALL_BUFFER_BYTES,
+                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
         let mut layout_entries = vec![BindGroupLayoutEntry {
             binding: 0,
             visibility: ShaderStages::FRAGMENT,
@@ -265,6 +395,17 @@ impl Shader {
                 },
                 count: None,
             });
+        } else if wants_kwall {
+            layout_entries.push(BindGroupLayoutEntry {
+                binding: 1,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: BufferSize::new(KWALL_BUFFER_BYTES),
+                },
+                count: None,
+            });
         }
         let layout = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: None,
@@ -279,17 +420,108 @@ impl Shader {
                 binding: 1,
                 resource: buf.as_entire_binding(),
             });
+        } else if let Some(buf) = &kwall_buffer {
+            group_entries.push(BindGroupEntry {
+                binding: 1,
+                resource: buf.as_entire_binding(),
+            });
         }
         let group = d.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &layout,
             entries: &group_entries,
         });
-        let pipeline_layout = d.create_pipeline_layout(&PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+
+        let mut _textures = Vec::new();
+        let (tex_layout, tex_group, sampler_layout, sampler_group) = if let Some(kw) = kwall_payload {
+            let photo_tex = upload_rgba_texture(gpu, kw.photo.as_ref());
+            let aux_tex = upload_rgba_texture(gpu, kw.aux.as_ref());
+            let photo_view = photo_tex.create_view(&TextureViewDescriptor::default());
+            let aux_view = aux_tex.create_view(&TextureViewDescriptor::default());
+            let sampler = d.create_sampler(&SamplerDescriptor {
+                label: Some("Kwall linear sampler"),
+                address_mode_u: AddressMode::ClampToEdge,
+                address_mode_v: AddressMode::ClampToEdge,
+                mag_filter: FilterMode::Linear,
+                min_filter: FilterMode::Linear,
+                mipmap_filter: MipmapFilterMode::Linear,
+                ..Default::default()
+            });
+            let tl = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[
+                    BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: ShaderStages::FRAGMENT,
+                        ty: BindingType::Texture {
+                            sample_type: TextureSampleType::Float { filterable: true },
+                            view_dimension: TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: ShaderStages::FRAGMENT,
+                        ty: BindingType::Texture {
+                            sample_type: TextureSampleType::Float { filterable: true },
+                            view_dimension: TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+            let tg = d.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &tl,
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::TextureView(&photo_view),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(&aux_view),
+                    },
+                ],
+            });
+            let sl = d.create_bind_group_layout(&BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                    count: None,
+                }],
+            });
+            let sg = d.create_bind_group(&BindGroupDescriptor {
+                label: None,
+                layout: &sl,
+                entries: &[BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::Sampler(&sampler),
+                }],
+            });
+            _textures.push(photo_tex);
+            _textures.push(aux_tex);
+            (Some(tl), Some(tg), Some(sl), Some(sg))
+        } else {
+            (None, None, None, None)
+        };
+        let pipeline_layout = if let (Some(tl), Some(sl)) = (&tex_layout, &sampler_layout) {
+            d.create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&layout), Some(tl), Some(sl)],
+                immediate_size: 0,
+            })
+        } else {
+            d.create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            })
+        };
         let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(&item.title),
             layout: Some(&pipeline_layout),
@@ -318,7 +550,12 @@ impl Shader {
             pipeline,
             uniforms,
             arena_buffer,
+            kwall_buffer,
+            kwall_img_size,
             group,
+            tex_group,
+            sampler_group,
+            _textures,
         })
     }
 
@@ -328,12 +565,16 @@ impl Shader {
         target: &Texture,
         data: [f32; 20],
         arena_data: Option<&arena::ArenaUniforms>,
+        kwall_data: Option<[f32; 12]>,
         encoder: &mut CommandEncoder,
     ) {
         gpu.queue
             .write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&data));
         if let (Some(buf), Some(state)) = (&self.arena_buffer, arena_data) {
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(state));
+        }
+        if let (Some(buf), Some(state)) = (&self.kwall_buffer, kwall_data) {
+            gpu.queue.write_buffer(buf, 0, bytemuck::cast_slice(&state));
         }
         let view = target.create_view(&TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -350,6 +591,10 @@ impl Shader {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
+        if let (Some(tg), Some(sg)) = (&self.tex_group, &self.sampler_group) {
+            pass.set_bind_group(1, tg, &[]);
+            pass.set_bind_group(2, sg, &[]);
+        }
         pass.draw(0..3, 0..1);
     }
 }
@@ -366,6 +611,7 @@ pub struct DesktopShader {
     window_size: [u32; 2],
     occlusion: Cell<(Instant, bool)>,
     arena: Option<RefCell<(arena::Arena, Instant)>>,
+    click_state: Cell<(bool, f32, Instant)>,
 }
 
 fn client_dimensions(hwnd: HWND, fallback: Bounds) -> (u32, u32) {
@@ -483,6 +729,7 @@ impl DesktopShader {
             window_size: [bounds.width.max(1), bounds.height.max(1)],
             occlusion: Cell::new((Instant::now() - OCCLUSION_POLL_INTERVAL, false)),
             arena,
+            click_state: Cell::new((false, 0.0, Instant::now())),
         };
         // Present frame 0 before ShowWindow so newly attached surfaces never flash blank.
         desktop.draw_inner(&Config::default(), [0.0; 4], false)?;
@@ -523,13 +770,45 @@ impl DesktopShader {
             Validation => bail!("The desktop graphics surface failed validation"),
         };
         let (w, h) = (self.surface_config.width, self.surface_config.height);
-        let mouse = cursor_uniform(self.origin, self.window_size);
+        let mouse = if config.mouse_interactive {
+            cursor_uniform(self.origin, self.window_size)
+        } else {
+            [0.5, 0.5, 0.0, 0.0]
+        };
+        let (was_down, mut pulse, last_t) = self.click_state.get();
+        let now_t = Instant::now();
+        let dt_click = now_t.saturating_duration_since(last_t).as_secs_f32().min(0.2);
+        let is_down = mouse[2] > 0.5;
+        if is_down && !was_down {
+            pulse = 1.0;
+        } else {
+            pulse = (pulse - dt_click * 0.85).max(0.0);
+        }
+        self.click_state.set((is_down, pulse, now_t));
+
         let arena_data = self.arena.as_ref().map(|cell| {
             let mut guard = cell.borrow_mut();
             let now = Instant::now();
             let dt = now.saturating_duration_since(guard.1).as_secs_f32();
             guard.1 = now;
             guard.0.step(dt, w as f32 / h.max(1) as f32, mouse)
+        });
+        let kwall_data = self.shader.kwall_buffer.is_some().then(|| {
+            let (mood_hue, _mood_sat, light) = config.kwall_mood.params();
+            [
+                light[0],
+                light[1],
+                light[2],
+                mood_hue,
+                config.brightness,
+                config.contrast,
+                config.saturation,
+                config.vignette,
+                self.shader.kwall_img_size[0],
+                self.shader.kwall_img_size[1],
+                config.hue_shift,
+                pulse,
+            ]
         });
         let data = uniforms(
             [w, h],
@@ -546,6 +825,7 @@ impl DesktopShader {
             &frame.texture,
             data,
             arena_data.as_ref(),
+            kwall_data,
             &mut encoder,
         );
         self.gpu.queue.submit([encoder.finish()]);
@@ -606,6 +886,12 @@ pub fn thumbnail(item: &Wallpaper, path: &Path) -> Result<()> {
         .arena_buffer
         .is_some()
         .then(arena::Arena::demo_uniforms);
+    let demo_kwall = shader.kwall_buffer.is_some().then(|| {
+        [
+            0.30, 1.0, 0.45, 0.0, 1.0, 1.0, 1.0, 0.0,
+            shader.kwall_img_size[0], shader.kwall_img_size[1], 0.0, 0.0,
+        ]
+    });
     shader.draw(
         &gpu,
         &texture,
@@ -619,6 +905,7 @@ pub fn thumbnail(item: &Wallpaper, path: &Path) -> Result<()> {
             16.0 / 9.0,
         ),
         demo_arena.as_ref(),
+        demo_kwall,
         &mut encoder,
     );
     encoder.copy_texture_to_buffer(

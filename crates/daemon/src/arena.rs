@@ -21,7 +21,7 @@ pub struct ArenaUniforms {
     pub stats: [f32; 4],
     /// xy = cursor arena pos, z = tap_impulse (0..1), w = aim angle (rad)
     pub cursor_state: [f32; 4],
-    /// xy = pos, z = kind (0=empty, 1=runner, 2=brute, 3=dying), w = anim phase or death_t (0..1)
+    /// xy = pos, z = kind (0=empty, 1=runner, 2=brute, 3=dying, 4=spearman), w = anim phase or death_t (0..1)
     pub enemies: [[f32; 4]; MAX_ENEMIES],
     /// xy = facing/slice dir, z = scale, w = hit_flash / telegraph (0..1)
     pub enemy_meta: [[f32; 4]; MAX_ENEMIES],
@@ -39,6 +39,13 @@ enum EnemyState {
     Runner,
     Brute,
     Dying,
+    Spearman,
+}
+
+impl EnemyState {
+    fn is_alive(self) -> bool {
+        matches!(self, Self::Runner | Self::Brute | Self::Spearman)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -256,10 +263,17 @@ impl Arena {
             sparks: [Spark::default(); MAX_SPARKS],
             sim_time: 0.0,
         };
-        // Seed a few approaching enemies immediately so frame 0 looks cinematic.
-        for i in 0..5 {
+        // Seed a balanced trio of approaching archetypes so frame 0 looks cinematic.
+        let initial_kinds = [
+            EnemyState::Runner,
+            EnemyState::Spearman,
+            EnemyState::Brute,
+            EnemyState::Runner,
+            EnemyState::Spearman,
+        ];
+        for (i, kind) in initial_kinds.into_iter().enumerate() {
             let angle = i as f32 * (TAU / 5.0) + 0.3;
-            arena.spawn_enemy_at_angle(angle, 1.7777, false, 0.52 + (i % 2) as f32 * 0.08);
+            arena.spawn_enemy_at_angle(angle, 1.7777, kind, 0.50 + (i % 2) as f32 * 0.08);
         }
         arena
     }
@@ -284,17 +298,17 @@ impl Arena {
         arena.enemies = [Enemy::default(); MAX_ENEMIES];
 
         let placements: &[(f32, f32, EnemyState, f32, f32)] = &[
-            (0.28, -0.02, EnemyState::Dying, 1.0, 0.22),
-            (0.22, -0.18, EnemyState::Dying, 1.18, 0.36),
-            (-0.44, -0.04, EnemyState::Brute, 1.24, 0.3),
-            (-0.34, 0.14, EnemyState::Runner, 0.96, 1.1),
-            (0.46, 0.10, EnemyState::Runner, 1.02, 2.0),
-            (0.56, -0.16, EnemyState::Brute, 1.28, 3.1),
-            (-0.56, -0.24, EnemyState::Runner, 1.04, 0.6),
-            (-0.18, 0.22, EnemyState::Runner, 0.88, 1.7),
-            (0.14, 0.21, EnemyState::Runner, 0.90, 2.6),
-            (-0.22, -0.32, EnemyState::Runner, 1.08, 0.2),
-            (0.38, -0.30, EnemyState::Runner, 1.12, 1.4),
+            (0.28, -0.02, EnemyState::Dying, 1.04, 0.22),
+            (0.22, -0.18, EnemyState::Dying, 1.20, 0.36),
+            (-0.44, -0.04, EnemyState::Brute, 1.30, 0.3),
+            (-0.31, 0.14, EnemyState::Spearman, 1.08, 1.1),
+            (0.45, 0.10, EnemyState::Spearman, 1.10, 2.0),
+            (0.56, -0.16, EnemyState::Brute, 1.32, 3.1),
+            (-0.56, -0.24, EnemyState::Runner, 1.02, 0.6),
+            (-0.18, 0.21, EnemyState::Runner, 0.92, 1.7),
+            (0.14, 0.20, EnemyState::Runner, 0.94, 2.6),
+            (-0.24, -0.32, EnemyState::Spearman, 1.08, 0.2),
+            (0.38, -0.30, EnemyState::Runner, 1.06, 1.4),
         ];
         for (i, &(x, y, state, scale, phase)) in placements.iter().enumerate() {
             let dx = arena.hero_x - x;
@@ -542,15 +556,24 @@ impl Arena {
         let alive = self
             .enemies
             .iter()
-            .filter(|e| matches!(e.state, EnemyState::Runner | EnemyState::Brute))
+            .filter(|e| e.state.is_alive())
             .count();
         let target_alive = (6 + (self.frenzy * 6.0) as usize + (self.combo / 8) as usize).min(13);
         self.spawn_timer -= world_dt;
         if self.spawn_timer <= 0.0 && alive < target_alive {
-            let is_brute = self.rng.f32() < (0.16 + self.frenzy * 0.14);
+            let roll = self.rng.f32();
+            let brute_chance = 0.18 + self.frenzy * 0.12;
+            let spear_chance = 0.28 + self.frenzy * 0.04;
+            let kind = if roll < brute_chance {
+                EnemyState::Brute
+            } else if roll < brute_chance + spear_chance {
+                EnemyState::Spearman
+            } else {
+                EnemyState::Runner
+            };
             let angle = self.rng.range(0.0, TAU);
             let radius = self.rng.range(0.58, 0.72);
-            self.spawn_enemy_at_angle(angle, aspect, is_brute, radius);
+            self.spawn_enemy_at_angle(angle, aspect, kind, radius);
             let base_interval = 0.78 - self.frenzy * 0.44 - (self.combo as f32 * 0.008).min(0.2);
             self.spawn_timer = base_interval.clamp(0.16, 0.90);
         }
@@ -569,23 +592,23 @@ impl Arena {
                         enemy.death_t = 1.0;
                     }
                 }
-                EnemyState::Runner | EnemyState::Brute => {
-                    enemy.phase += world_dt
-                        * (if enemy.state == EnemyState::Brute {
-                            5.2
-                        } else {
-                            9.5
-                        });
+                EnemyState::Runner | EnemyState::Brute | EnemyState::Spearman => {
+                    let cadence = match enemy.state {
+                        EnemyState::Brute => 5.0,
+                        EnemyState::Spearman => 7.4,
+                        _ => 10.2,
+                    };
+                    enemy.phase += world_dt * cadence;
                     enemy.flash = (enemy.flash - dt * 5.0).max(0.0);
                     let dx = self.hero_x - enemy.x;
                     let dy = self.hero_y - enemy.y;
                     let dist = (dx * dx + dy * dy).sqrt().max(1e-4);
                     enemy.dir_x = dx / dist;
                     enemy.dir_y = dy / dist;
-                    let keep_out = if enemy.state == EnemyState::Brute {
-                        0.215
-                    } else {
-                        0.18
+                    let keep_out = match enemy.state {
+                        EnemyState::Brute => 0.215,
+                        EnemyState::Spearman => 0.245,
+                        _ => 0.175,
                     };
                     if dist > keep_out {
                         let speed_boost = 1.0 + self.frenzy * 0.42;
@@ -603,17 +626,11 @@ impl Arena {
 
         // Keep alive enemies cleanly separated so 360° waves never clump into a blob.
         for i in 0..MAX_ENEMIES {
-            if !matches!(
-                self.enemies[i].state,
-                EnemyState::Runner | EnemyState::Brute
-            ) {
+            if !self.enemies[i].state.is_alive() {
                 continue;
             }
             for j in (i + 1)..MAX_ENEMIES {
-                if !matches!(
-                    self.enemies[j].state,
-                    EnemyState::Runner | EnemyState::Brute
-                ) {
+                if !self.enemies[j].state.is_alive() {
                     continue;
                 }
                 let dx = self.enemies[i].x - self.enemies[j].x;
@@ -639,7 +656,7 @@ impl Arena {
     fn nearest_alive_enemy(&self) -> Option<(usize, f32, f32, f32)> {
         let mut best: Option<(usize, f32, f32, f32)> = None;
         for (i, e) in self.enemies.iter().enumerate() {
-            if !matches!(e.state, EnemyState::Runner | EnemyState::Brute) {
+            if !e.state.is_alive() {
                 continue;
             }
             let d = ((e.x - self.hero_x).powi(2) + (e.y - self.hero_y).powi(2)).sqrt();
@@ -650,7 +667,13 @@ impl Arena {
         best
     }
 
-    fn spawn_enemy_at_angle(&mut self, angle: f32, aspect: f32, is_brute: bool, radius: f32) {
+    fn spawn_enemy_at_angle(
+        &mut self,
+        angle: f32,
+        aspect: f32,
+        kind: EnemyState,
+        radius: f32,
+    ) {
         let Some(slot) = self
             .enemies
             .iter_mut()
@@ -666,27 +689,32 @@ impl Arena {
         let dx = self.hero_x - x;
         let dy = self.hero_y - y;
         let len = (dx * dx + dy * dy).sqrt().max(1e-4);
+        let (speed, scale, hp) = match kind {
+            EnemyState::Brute => (
+                self.rng.range(0.080, 0.112),
+                self.rng.range(1.22, 1.38),
+                2,
+            ),
+            EnemyState::Spearman => (
+                self.rng.range(0.115, 0.155),
+                self.rng.range(1.00, 1.14),
+                1,
+            ),
+            _ => (
+                self.rng.range(0.150, 0.220),
+                self.rng.range(0.90, 1.05),
+                1,
+            ),
+        };
         *slot = Enemy {
-            state: if is_brute {
-                EnemyState::Brute
-            } else {
-                EnemyState::Runner
-            },
+            state: kind,
             x,
             y,
             dir_x: dx / len,
             dir_y: dy / len,
-            speed: if is_brute {
-                self.rng.range(0.085, 0.12)
-            } else {
-                self.rng.range(0.145, 0.215)
-            },
-            scale: if is_brute {
-                self.rng.range(1.18, 1.32)
-            } else {
-                self.rng.range(0.90, 1.06)
-            },
-            hp: if is_brute { 2 } else { 1 },
+            speed,
+            scale,
+            hp,
             phase: self.rng.range(0.0, TAU),
             death_t: 0.0,
             flash: 0.0,
@@ -737,7 +765,7 @@ impl Arena {
         };
         let mut spark_points = Vec::with_capacity(6);
         for enemy in &mut self.enemies {
-            if !matches!(enemy.state, EnemyState::Runner | EnemyState::Brute) {
+            if !enemy.state.is_alive() {
                 continue;
             }
             let dx = enemy.x - origin_x;
@@ -808,6 +836,7 @@ impl Arena {
                 EnemyState::Runner => 1.0,
                 EnemyState::Brute => 2.0,
                 EnemyState::Dying => 3.0,
+                EnemyState::Spearman => 4.0,
             };
             let phase_or_death = if e.state == EnemyState::Dying {
                 e.death_t
@@ -920,5 +949,28 @@ mod tests {
             packed.slashes.iter().any(|s| s[3] < 1.0),
             "fast swipe should trigger a slash arc"
         );
+    }
+
+    #[test]
+    fn spearman_packs_as_kind_four_and_can_be_slain() {
+        let mut arena = Arena::new();
+        arena.enemies = [Enemy::default(); MAX_ENEMIES];
+        arena.enemies[0] = Enemy {
+            state: EnemyState::Spearman,
+            x: 0.19,
+            y: Arena::HOME_Y,
+            dir_x: -1.0,
+            dir_y: 0.0,
+            speed: 0.13,
+            scale: 1.06,
+            hp: 1,
+            phase: 0.5,
+            death_t: 0.0,
+            flash: 0.0,
+        };
+        let idle = arena.pack();
+        assert_eq!(idle.enemies[0][2], 4.0, "spearman must pack as kind 4.0");
+        let after = arena.step(0.016, 16.0 / 9.0, [0.68, 0.60, 1.0, 1.0]);
+        assert_eq!(after.enemies[0][2], 3.0, "spearman enters dying state on slash");
     }
 }

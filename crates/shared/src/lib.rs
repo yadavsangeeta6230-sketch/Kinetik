@@ -174,6 +174,80 @@ impl Scaling {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ClockPosition {
+    #[default]
+    TopLeft,
+    TopCenter,
+    TopRight,
+    Center,
+    BottomLeft,
+    BottomRight,
+}
+
+impl ClockPosition {
+    pub const ALL: [Self; 6] = [
+        Self::TopLeft,
+        Self::TopCenter,
+        Self::TopRight,
+        Self::Center,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TopLeft => "Top Left",
+            Self::TopCenter => "Top Center",
+            Self::TopRight => "Top Right",
+            Self::Center => "Center",
+            Self::BottomLeft => "Bottom Left",
+            Self::BottomRight => "Bottom Right",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum KwallMood {
+    #[default]
+    Emerald,
+    Arcane,
+    Gold,
+    Frost,
+    Blood,
+}
+
+impl KwallMood {
+    pub const ALL: [Self; 5] = [
+        Self::Emerald,
+        Self::Arcane,
+        Self::Gold,
+        Self::Frost,
+        Self::Blood,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Emerald => "Emerald",
+            Self::Arcane => "Arcane",
+            Self::Gold => "Sorcerer Gold",
+            Self::Frost => "Frost",
+            Self::Blood => "Blood",
+        }
+    }
+
+    /// Returns `(hue_rad, saturation, light_rgb)` matching the native texture shader contract.
+    pub fn params(self) -> (f32, f32, [f32; 3]) {
+        match self {
+            Self::Emerald => (0.0, 1.0, [0.30, 1.00, 0.45]),
+            Self::Arcane => (2.6, 1.0, [0.75, 0.35, 1.00]),
+            Self::Gold => (-1.6, 1.0, [1.00, 0.75, 0.25]),
+            Self::Frost => (1.0, 1.0, [0.35, 0.85, 1.00]),
+            Self::Blood => (-2.1, 1.0, [1.00, 0.20, 0.15]),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Kind {
     Builtin,
@@ -182,9 +256,7 @@ pub enum Kind {
     Mp4,
     Webm,
     Mkv,
-    Html,
-    Zip,
-    Url,
+    Kwall,
 }
 
 impl Kind {
@@ -202,9 +274,8 @@ impl Kind {
                 "mp4" => Self::Mp4,
                 "webm" => Self::Webm,
                 "mkv" => Self::Mkv,
-                "html" | "htm" => Self::Html,
-                "zip" => Self::Zip,
-                _ => bail!("Choose an MP4, WebM, MKV, WGSL, HLSL, HTML, or ZIP wallpaper file."),
+                "kwall" | "json" => Self::Kwall,
+                _ => bail!("Choose an MP4, WebM, MKV, WGSL, HLSL, or .kwall pack file."),
             },
         )
     }
@@ -217,8 +288,8 @@ impl Kind {
         matches!(self, Self::Mp4 | Self::Webm | Self::Mkv)
     }
 
-    pub fn web(self) -> bool {
-        matches!(self, Self::Html | Self::Zip | Self::Url)
+    pub fn native_pack(self) -> bool {
+        matches!(self, Self::Kwall)
     }
 
     pub fn builtin(self) -> bool {
@@ -233,9 +304,7 @@ impl Kind {
             Self::Mp4 => "MP4",
             Self::Webm => "WebM",
             Self::Mkv => "MKV",
-            Self::Html => "HTML",
-            Self::Zip => "ZIP Web",
-            Self::Url => "Web URL",
+            Self::Kwall => "Native Pack",
         }
     }
 }
@@ -331,12 +400,27 @@ pub struct Config {
     /// Optional edge vignette intensity (0.0..=1.0).
     #[serde(default)]
     pub vignette: f32,
-    /// Show a sleek floating digital clock overlay on web/interactive wallpapers.
+    /// Show a native click-through desktop clock overlay above any wallpaper.
     #[serde(default)]
     pub show_clock: bool,
     /// Use 24-hour clock format when the clock overlay is enabled.
     #[serde(default)]
     pub clock_24h: bool,
+    /// Show the weekday & date line beneath the clock overlay.
+    #[serde(default = "default_true")]
+    pub clock_show_date: bool,
+    /// Screen anchor position of the native desktop clock overlay.
+    #[serde(default)]
+    pub clock_position: ClockPosition,
+    /// Font size multiplier for the native desktop clock overlay (0.5..=2.0).
+    #[serde(default = "default_one")]
+    pub clock_scale: f32,
+    /// Opacity for the native desktop clock overlay (0.2..=1.0).
+    #[serde(default = "default_clock_opacity")]
+    pub clock_opacity: f32,
+    /// Active mood preset for mood-enabled native `.kwall` packs.
+    #[serde(default)]
+    pub kwall_mood: KwallMood,
     /// Allow mouse parallax & click reactions on interactive wallpapers.
     #[serde(default = "default_true")]
     pub mouse_interactive: bool,
@@ -351,6 +435,10 @@ fn default_true() -> bool {
 
 fn default_one() -> f32 {
     1.0
+}
+
+fn default_clock_opacity() -> f32 {
+    0.92
 }
 
 impl Default for Config {
@@ -388,6 +476,11 @@ impl Default for Config {
             vignette: 0.0,
             show_clock: false,
             clock_24h: false,
+            clock_show_date: true,
+            clock_position: ClockPosition::TopLeft,
+            clock_scale: 1.0,
+            clock_opacity: 0.92,
+            kwall_mood: KwallMood::Emerald,
             mouse_interactive: true,
             shuffle: false,
         }
@@ -524,6 +617,8 @@ impl Config {
         clamp_field(&mut self.hue_shift, 0.0, -180.0, 180.0, &mut changed);
         clamp_field(&mut self.blur, 0.0, 0.0, 20.0, &mut changed);
         clamp_field(&mut self.vignette, 0.0, 0.0, 1.0, &mut changed);
+        clamp_field(&mut self.clock_scale, 1.0, 0.5, 2.0, &mut changed);
+        clamp_field(&mut self.clock_opacity, 0.92, 0.2, 1.0, &mut changed);
         let before_lib = self.library.len();
         self.library.retain_mut(|item| {
             if !validate_safe_id(&item.id) {
@@ -548,14 +643,6 @@ impl Config {
                 if item.path.is_some() {
                     item.path = None;
                     changed = true;
-                }
-            } else if item.kind == Kind::Url {
-                let valid_url = item
-                    .url
-                    .as_deref()
-                    .is_some_and(|u| u.starts_with("https://") && u.len() <= 2048);
-                if !valid_url {
-                    return false;
                 }
             } else {
                 let Some(path) = item.path.as_deref() else {
@@ -1235,8 +1322,7 @@ pub enum Command {
     Status,
     Apply { id: String, display: String },
     Import(Vec<PathBuf>),
-    ImportWebFolder(PathBuf),
-    ImportUrl(String),
+    ImportKwallFolder(PathBuf),
     DownloadCatalog(catalog::CatalogItem),
     DismissCatalogError(String),
     Rename { id: String, title: String },
@@ -1262,7 +1348,15 @@ pub enum Command {
     SetShuffle(bool),
     SetFullResolution(bool),
     SetMouseInteractive(bool),
-    SetClock { show: bool, clock_24h: bool },
+    SetKwallMood(KwallMood),
+    SetClock {
+        show: bool,
+        clock_24h: bool,
+        show_date: bool,
+        position: ClockPosition,
+        scale: f32,
+        opacity: f32,
+    },
     SetVisuals {
         brightness: f32,
         contrast: f32,

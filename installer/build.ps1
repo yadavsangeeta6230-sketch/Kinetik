@@ -151,11 +151,10 @@ foreach ($name in @("LICENSE", "THIRD-PARTY-NOTICES.txt")) {
     $baseFiles[$name] = (Resolve-Path -LiteralPath (Join-Path $root $name)).Path
 }
 
-$exampleShaders = @("ronin_storm", "void_singularity", "koi_eclipse", "kinetik_pulse", "solar_aurora", "amber_ember", "cyber_rain", "ocean_biolum", "starfield_warp", "minimal_waves")
+$exampleShaders = @("ronin_storm")
 foreach ($name in $exampleShaders) {
     $baseFiles["shaders\examples\$name.hlsl"] = (Resolve-Path -LiteralPath (Join-Path $root "assets\shaders\$name.hlsl")).Path
 }
-$baseFiles["shaders\examples\kinetik_constellation.html"] = (Resolve-Path -LiteralPath (Join-Path $root "assets\shaders\kinetik_constellation.html")).Path
 
 # Keep local source paths out of Rust panic messages in shipped executables,
 # and preserve static CRT linking (CARGO_ENCODED_RUSTFLAGS overrides .cargo/config.toml).
@@ -178,6 +177,61 @@ try {
 }
 if ($LASTEXITCODE -ne 0) {
     throw "Cargo release build failed with exit code $LASTEXITCODE"
+}
+
+# Generate branded Solar Sunset Dark + Amber Inno Setup wizard bitmaps into dist\
+Add-Type -AssemblyName System.Drawing
+$logoPath = Resolve-Path -LiteralPath (Join-Path $root "assets\brand\kinetik_logo_512.png")
+$logoImg = [System.Drawing.Image]::FromFile($logoPath.Path)
+try {
+    $sideBmp = New-Object System.Drawing.Bitmap(164, 314, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($sideBmp)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $bgRect = New-Object System.Drawing.Rectangle(0, 0, 164, 314)
+    $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+        $bgRect,
+        [System.Drawing.Color]::FromArgb(18, 13, 10),
+        [System.Drawing.Color]::FromArgb(56, 30, 11),
+        [System.Drawing.Drawing2D.LinearGradientMode]::Vertical
+    )
+    $g.FillRectangle($bgBrush, $bgRect)
+    # Subtle warm amber radial glow behind emblem
+    $glowPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $glowPath.AddEllipse(12, 42, 140, 140)
+    $glowBrush = New-Object System.Drawing.Drawing2D.PathGradientBrush($glowPath)
+    $glowBrush.CenterColor = [System.Drawing.Color]::FromArgb(95, 245, 158, 11)
+    $glowBrush.SurroundColors = @([System.Drawing.Color]::FromArgb(0, 245, 158, 11))
+    $g.FillPath($glowBrush, $glowPath)
+    $g.DrawImage($logoImg, 34, 64, 96, 96)
+    $titleFont = New-Object System.Drawing.Font("Segoe UI", 13, [System.Drawing.FontStyle]::Bold)
+    $subFont = New-Object System.Drawing.Font("Segoe UI", 8.5, [System.Drawing.FontStyle]::Regular)
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.Alignment = [System.Drawing.StringAlignment]::Center
+    $amberBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(245, 180, 72))
+    $whiteBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(248, 244, 238))
+    $mutedBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(186, 170, 152))
+    $g.DrawString("KINETIK WALL", $titleFont, $whiteBrush, (New-Object System.Drawing.RectangleF(6, 178, 152, 26)), $sf)
+    $g.DrawString("Native Live Wallpapers", $subFont, $amberBrush, (New-Object System.Drawing.RectangleF(6, 204, 152, 20)), $sf)
+    $g.DrawString("by Kinetik Labs", $subFont, $mutedBrush, (New-Object System.Drawing.RectangleF(6, 282, 152, 18)), $sf)
+    $edgePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(245, 158, 11), 2)
+    $g.DrawLine($edgePen, 163, 0, 163, 314)
+    New-Item -ItemType Directory -Force -Path $dist | Out-Null
+    $sideBmp.Save((Join-Path $dist "wizard_side.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $edgePen.Dispose(); $amberBrush.Dispose(); $whiteBrush.Dispose(); $mutedBrush.Dispose()
+    $sf.Dispose(); $titleFont.Dispose(); $subFont.Dispose()
+    $glowBrush.Dispose(); $glowPath.Dispose(); $bgBrush.Dispose(); $g.Dispose(); $sideBmp.Dispose()
+
+    $smallBmp = New-Object System.Drawing.Bitmap(55, 55, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $gs = [System.Drawing.Graphics]::FromImage($smallBmp)
+    $gs.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $gs.Clear([System.Drawing.Color]::FromArgb(22, 16, 12))
+    $gs.DrawImage($logoImg, 6, 6, 43, 43)
+    $smallBmp.Save((Join-Path $dist "wizard_small.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $gs.Dispose(); $smallBmp.Dispose()
+} finally {
+    $logoImg.Dispose()
 }
 
 foreach ($exe in @("kinetikwall-daemon.exe", "kinetikwall-studio.exe")) {

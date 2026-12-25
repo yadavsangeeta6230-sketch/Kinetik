@@ -5,8 +5,9 @@ use eframe::egui::{
     Slider, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
 use kinetikwall_shared::{
-    AccentColor, CatalogDownloadState, Command, Fps, HotkeyPreset, Scaling, ThemeMode, Wallpaper,
-    catalog, catalog_item_in_library, config_dir, system_executable, validate_local_file,
+    AccentColor, CatalogDownloadState, ClockPosition, Command, Fps, HotkeyPreset, KwallMood,
+    Scaling, ThemeMode, Wallpaper, catalog, catalog_item_in_library, config_dir, system_executable,
+    validate_local_file,
 };
 
 use crate::{
@@ -404,25 +405,29 @@ impl Studio {
             (Filter::All, "All", None, 42.0),
             (Filter::Videos, "Videos", Some("play"), 70.0),
             (Filter::Shaders, "Shaders", Some("shaders"), 76.0),
-            (Filter::Web, "Web", Some("displays"), 58.0),
+            (Filter::Packs, "Packs", Some("displays"), 66.0),
             (Filter::Favorites, "Favs", Some("star_outline"), 58.0),
         ];
         let search_width = if shaders {
             width
         } else {
-            (width - 332.0).max(120.0)
+            (width - 342.0).max(120.0)
         };
         let search = rect(x, y_search, search_width, 34.0);
         style::panel(ui.painter(), search, 6);
         icon(ui, rect(x + 11.0, y_search + 9.0, 16.0, 16.0), "search");
-        ui.put(
+        let search_resp = ui.put(
             rect(x + 32.0, y_search + 3.0, search_width - 39.0, 28.0),
             TextEdit::singleline(&mut self.search)
-                .hint_text("Search wallpapers…")
+                .hint_text("Search wallpapers… (Ctrl+F)")
                 .frame(egui::Frame::NONE)
                 .desired_width(f32::INFINITY)
                 .align(Align2::LEFT_CENTER),
         );
+        if self.focus_search {
+            search_resp.request_focus();
+            self.focus_search = false;
+        }
         if !shaders {
             let mut next = search.right() + 9.0;
             for (filter, label, symbol, button_width) in filters {
@@ -461,7 +466,7 @@ impl Studio {
             Some("plus"),
             Tone::Primary,
         )
-        .on_hover_text("Import MP4, WebM, MKV, WGSL, HLSL, HTML, or ZIP wallpaper")
+        .on_hover_text("Import MP4, WebM, MKV, WGSL, HLSL, or .kwall pack")
         .clicked()
         {
             self.pick(shaders);
@@ -469,33 +474,19 @@ impl Studio {
         if !shaders {
             if button(
                 ui,
-                rect(x + 122.0, add_y, 108.0, 34.0),
-                "Web Folder",
+                rect(x + 122.0, add_y, 116.0, 34.0),
+                "Import Pack",
                 Some("folder_open"),
                 Tone::Neutral,
             )
-            .on_hover_text("Import an extracted interactive HTML/WebGL wallpaper folder")
+            .on_hover_text("Import a native .kwall pack or data.js texture-shader folder")
             .clicked()
             {
-                self.pick_web_folder();
+                self.pick_pack_folder();
             }
             if button(
                 ui,
-                rect(x + 238.0, add_y, 92.0, 34.0),
-                "Web URL",
-                Some("displays"),
-                Tone::Neutral,
-            )
-            .on_hover_text("Turn any HTTPS website or shader page into a live wallpaper")
-            .clicked()
-            {
-                self.dialog = Some(Dialog::AddUrl {
-                    url: "https://".into(),
-                });
-            }
-            if button(
-                ui,
-                rect(x + 338.0, add_y, 82.0, 34.0),
+                rect(x + 246.0, add_y, 86.0, 34.0),
                 "Random",
                 Some("bolt"),
                 Tone::Neutral,
@@ -536,7 +527,7 @@ impl Studio {
                         Filter::All => true,
                         Filter::Videos => item.kind.video(),
                         Filter::Shaders => item.kind.shader(),
-                        Filter::Web => item.kind.web(),
+                        Filter::Packs => item.kind.native_pack(),
                         Filter::Favorites => item.favorite,
                     }
                 };
@@ -647,9 +638,9 @@ impl Studio {
         if active {
             style::active(ui.painter(), pos2(r.left() + 8.0, r.top() + 8.0));
         }
-        let (pill_label, pill_bg, pill_fg) = if item.kind.web() {
+        let (pill_label, pill_bg, pill_fg) = if item.kind.native_pack() {
             (
-                item.kind.label(),
+                "KWALL",
                 Color32::from_rgba_unmultiplied(16, 185, 129, 210),
                 Color32::WHITE,
             )
@@ -731,10 +722,6 @@ impl Studio {
         egui::Popup::menu(&menu)
             .id(menu_id.with("menu"))
             .show(|ui| {
-                if item.kind.web() && ui.button("Open interactive controls").clicked() {
-                    self.open_web_controls(item);
-                    ui.close();
-                }
                 if ui.button("Rename").clicked() {
                     self.dialog = Some(Dialog::Rename {
                         id: item.id.clone(),
@@ -855,7 +842,7 @@ impl Studio {
                             ui.painter(),
                             pos2(stack.center().x, stack.top() + 169.0),
                             Align2::CENTER_CENTER,
-                            "Add a video, shader, HTML/ZIP, or URL.",
+                            "Add a video, shader, or native .kwall pack.",
                             12.0,
                             style::muted(),
                         );
@@ -994,32 +981,121 @@ impl Studio {
             if setting(ui, "Mouse parallax & clicks", interactive) {
                 self.command(Command::SetMouseInteractive(!interactive));
             }
-            let show_clock = cfg.show_clock;
-            if setting(ui, "Floating clock overlay", show_clock) {
-                self.command(Command::SetClock {
-                    show: !show_clock,
-                    clock_24h: cfg.clock_24h,
+            if item.kind.native_pack() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Mood");
+                    ComboBox::from_id_salt("kwall_mood")
+                        .selected_text(cfg.kwall_mood.label())
+                        .show_ui(ui, |ui| {
+                            for mood in KwallMood::ALL {
+                                if ui
+                                    .selectable_label(cfg.kwall_mood == mood, mood.label())
+                                    .clicked()
+                                    && cfg.kwall_mood != mood
+                                {
+                                    self.command(Command::SetKwallMood(mood));
+                                }
+                            }
+                        });
                 });
             }
+            let send_clock = |this: &mut Self, show, clock_24h, show_date, position, scale, opacity| {
+                this.command(Command::SetClock {
+                    show,
+                    clock_24h,
+                    show_date,
+                    position,
+                    scale,
+                    opacity,
+                });
+            };
+            let show_clock = cfg.show_clock;
+            if setting(ui, "Desktop clock overlay", show_clock) {
+                send_clock(
+                    self,
+                    !show_clock,
+                    cfg.clock_24h,
+                    cfg.clock_show_date,
+                    cfg.clock_position,
+                    self.clock_scale,
+                    self.clock_opacity,
+                );
+            }
             if show_clock {
+                ui.horizontal(|ui| {
+                    ui.label("Position");
+                    ComboBox::from_id_salt("clock_position")
+                        .selected_text(cfg.clock_position.label())
+                        .show_ui(ui, |ui| {
+                            for pos in ClockPosition::ALL {
+                                if ui
+                                    .selectable_label(cfg.clock_position == pos, pos.label())
+                                    .clicked()
+                                    && cfg.clock_position != pos
+                                {
+                                    send_clock(
+                                        self,
+                                        true,
+                                        cfg.clock_24h,
+                                        cfg.clock_show_date,
+                                        pos,
+                                        self.clock_scale,
+                                        self.clock_opacity,
+                                    );
+                                }
+                            }
+                        });
+                });
                 let c24 = cfg.clock_24h;
                 if setting(ui, "24-hour clock format", c24) {
-                    self.command(Command::SetClock {
-                        show: true,
-                        clock_24h: !c24,
-                    });
+                    send_clock(
+                        self,
+                        true,
+                        !c24,
+                        cfg.clock_show_date,
+                        cfg.clock_position,
+                        self.clock_scale,
+                        self.clock_opacity,
+                    );
                 }
-            }
-            if item.kind.web() {
-                ui.add_space(4.0);
-                if ui.button("Open interactive controls").clicked() {
-                    self.open_web_controls(item);
+                let show_date = cfg.clock_show_date;
+                if setting(ui, "Show date line", show_date) {
+                    send_clock(
+                        self,
+                        true,
+                        cfg.clock_24h,
+                        !show_date,
+                        cfg.clock_position,
+                        self.clock_scale,
+                        self.clock_opacity,
+                    );
                 }
-                ui.label(
-                    RichText::new("Customize moods, bloom & effects built into this web wallpaper.")
-                        .size(11.0)
-                        .color(style::muted()),
+                let mut clock_changed = false;
+                let sc = ui.add(
+                    Slider::new(&mut self.clock_scale, 0.5..=2.0)
+                        .fixed_decimals(2)
+                        .suffix("×")
+                        .text("Size"),
                 );
+                clock_changed |= slider_commit(ui, &sc);
+                let op = ui.add(
+                    Slider::new(&mut self.clock_opacity, 0.2..=1.0)
+                        .fixed_decimals(2)
+                        .text("Opacity"),
+                );
+                clock_changed |= slider_commit(ui, &op);
+                if clock_changed {
+                    send_clock(
+                        self,
+                        true,
+                        cfg.clock_24h,
+                        cfg.clock_show_date,
+                        cfg.clock_position,
+                        self.clock_scale,
+                        self.clock_opacity,
+                    );
+                }
             }
         });
         ui.add_space(8.0);
@@ -1033,10 +1109,13 @@ impl Studio {
             changed |= slider_commit(ui, &s);
             let h = ui.add(Slider::new(&mut self.hue_shift, -180.0..=180.0).fixed_decimals(0).suffix("°").text("Hue"));
             changed |= slider_commit(ui, &h);
-            let bl = ui.add(Slider::new(&mut self.blur, 0.0..=20.0).fixed_decimals(1).suffix("px").text("Blur"));
-            changed |= slider_commit(ui, &bl);
             let v = ui.add(Slider::new(&mut self.vignette, 0.0..=1.0).fixed_decimals(2).text("Vignette"));
             changed |= slider_commit(ui, &v);
+            ui.label(
+                RichText::new("Live color grading applies to native .kwall packs.")
+                    .size(11.0)
+                    .color(style::muted()),
+            );
             if changed {
                 self.command(Command::SetVisuals {
                     brightness: self.brightness,
@@ -1434,7 +1513,6 @@ impl Studio {
         let heading = match dialog {
             Dialog::Rename { .. } => "Rename wallpaper",
             Dialog::Remove { .. } => "Remove wallpaper",
-            Dialog::AddUrl { .. } => "Add interactive web URL wallpaper",
         };
         let mut keep = true;
         let mut confirmed = None;
@@ -1463,18 +1541,6 @@ impl Studio {
                         ui.label(format!("Remove {title} from your library?"));
                         if ui.button("Remove wallpaper").clicked() {
                             confirmed = Some(Command::Remove(id.clone()));
-                        }
-                    }
-                    Dialog::AddUrl { url } => {
-                        ui.label("Paste an HTTPS URL (website, Shadertoy, or interactive web page):");
-                        let field = ui.add(TextEdit::singleline(url).desired_width(340.0));
-                        let valid = url.trim().starts_with("https://") && url.trim().len() > 10;
-                        if ui.add_enabled(valid, Button::new("Add URL Wallpaper")).clicked()
-                            || (field.lost_focus()
-                                && ui.input(|i| i.key_pressed(Key::Enter))
-                                && valid)
-                        {
-                            confirmed = Some(Command::ImportUrl(url.trim().to_string()));
                         }
                     }
                 }

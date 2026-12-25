@@ -38,7 +38,7 @@ $notices = 'https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler/v1
 Get-VerifiedDownload "$notices/LICENSE.TXT" (Join-Path $dxc 'LICENSE.TXT') '27a49e35d1da96eba18fba54bc882667ff0ff8c0254f16f2b6e165d605ba7df8'
 Get-VerifiedDownload "$notices/ThirdPartyNotices.txt" (Join-Path $dxc 'ThirdPartyNotices.txt') '19512a5d0a015ef16d167272c164da49a604614a786206212a80ad486ed0be6d'
 
-foreach ($name in 'ronin_storm', 'void_singularity', 'koi_eclipse', 'kinetik_pulse', 'solar_aurora', 'amber_ember', 'cyber_rain', 'ocean_biolum', 'starfield_warp', 'minimal_waves') {
+foreach ($name in @('ronin_storm')) {
     $source = Join-Path $root "assets\shaders\$name.hlsl"
     & (Join-Path $dxc 'dxc.exe') -spirv -fvk-use-dx-layout -T ps_6_0 -E fs_main -Fo (Join-Path $tools "$name.spv") $source
     if ($LASTEXITCODE -ne 0) { throw "Shader compile failed: $name" }

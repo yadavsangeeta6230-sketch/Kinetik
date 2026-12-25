@@ -1,12 +1,14 @@
-// M7Wallpaper interactive HLSL shader: ronin_storm.hlsl
-// Kurosawa Midnight Rain — Ultra-Lightweight 10/10 Sumi-Cinema Stickman Samurai.
+// Kinetik Wall interactive HLSL shader: ronin_storm.hlsl
+// Kurosawa Midnight Rain — Sculpted Sumi-Cinema Samurai Wallpaper.
 // Designed for silky 60 FPS on integrated GPUs & 4K displays:
 // - Single-pass analytical directional moonlight rim (no 3x finite-diff SDF!)
 // - Tight 2/3-octave noise budgeting + early bounding-box exits everywhere
 // - Crisp slate midnight sky, bone-ivory moon, wet basalt rooftop w/ stone parapet,
 //   Shinto torii gate, warm lantern reflection, bamboo silhouette leaves, short silver
-//   rain droplets, sweeping samurai haori & scarf, kabuto oni brutes, twin-filament
-//   calligraphic crimson katana arcs, and crimson ground-pool reflections.
+//   rain droplets, 4 sculpted athletic humanoid silhouettes (Ronin Hero w/ kasa,
+//   haori & twin-tail scarf; Shinobi Runner w/ twin tanto; Heavy Armored Oni Brute
+//   w/ kabuto & spiked kanabo; Yari Ashigaru Spearman w/ jingasa & tasseled spear),
+//   twin-filament calligraphic crimson katana arcs, and crimson ground-pool reflections.
 // Contract: M7Uniforms (b0) + M7Arena (b1), fs_main entry (ps_5_0 FXC & ps_6_0 DXC SPIR-V).
 
 cbuffer M7Uniforms : register(b0) {
@@ -23,7 +25,7 @@ cbuffer M7Arena : register(b1) {
     float4 camera;         // xy = shake offset, z = shockwave (0..1), w = lightning flash (0..1)
     float4 stats;          // x = kills, y = combo, z = cps energy, w = mouse speed
     float4 cursor_state;   // xy = cursor arena pos, z = tap impulse, w = aim angle
-    float4 enemies[16];    // xy = pos, z = kind (0=dead,1=runner,2=brute,3=dying), w = phase/death_t
+    float4 enemies[16];    // xy = pos, z = kind (0=dead,1=runner,2=brute,3=dying,4=spearman), w = phase/death_t
     float4 enemy_meta[16]; // xy = dir/slice, z = scale, w = flash/telegraph
     float4 slashes[8];     // xy = origin, z = angle, w = age (0..1; >=1 inactive)
     float4 slash_meta[8];  // x = half span, y = radius, z = intensity, w = style (0/1/2)
@@ -417,25 +419,30 @@ float3 evalSpark(float2 p, float4 sp) {
 }
 
 // ---------------------------------------------------------------------------
-// Single-Pass Character Renderers (NO 3x Finite-Diff SDF = ~3x Faster!)
+// Single-Pass Sculpted Athletic Character Renderers (NO 3x Finite-Diff SDF!)
 // ---------------------------------------------------------------------------
-void drawEnemy(float2 p, float4 e, float4 meta, float lightning, inout float3 col) {
+void drawEnemy(float2 p, float4 e, float4 meta, float t, float lightning, inout float3 col) {
     float kind = e.z;
     if (kind < 0.5) return;
-    float sc = max(meta.z, 0.6) * 1.38;
+    bool isBrute = (kind > 1.5 && kind < 2.5);
+    bool isDying = (kind > 2.5 && kind < 3.5);
+    bool isSpear = (kind > 3.5);
+    float sc = max(meta.z, 0.6) * (isBrute ? 1.50 : isSpear ? 1.44 : 1.40);
     float2 rel = p - e.xy;
-    float bound = (kind > 2.5) ? 0.24 * sc : 0.16 * sc;
+    float bound = isDying ? 0.25 * sc : isSpear ? 0.24 * sc : 0.19 * sc;
     if (abs(rel.x) > bound || abs(rel.y) > bound) return;
 
     float faceX = (meta.x >= 0.0) ? 1.0 : -1.0;
     float phase = e.w;
-    float deathT = (kind > 2.5) ? saturate(e.w) : 0.0;
-    float alpha = (kind > 2.5) ? (1.0 - smoothstep(0.36, 1.0, deathT)) : 1.0;
+    float deathT = isDying ? saturate(e.w) : 0.0;
+    float alpha = isDying ? (1.0 - smoothstep(0.35, 1.0, deathT)) : 1.0;
     if (alpha <= 0.005) return;
 
-    if (kind < 2.5) {
-        float2 sp = float2(rel.x, (rel.y + 0.056 * sc) * 4.4);
-        col *= (1.0 - exp(-dot(sp, sp) / (0.0014 * sc * sc)) * 0.56);
+    // Grounded contact shadow ellipse under living enemies
+    if (!isDying) {
+        float shadowW = isBrute ? 0.0020 : 0.0013;
+        float2 sp = float2(rel.x, (rel.y + 0.058 * sc) * 4.2);
+        col *= (1.0 - exp(-dot(sp, sp) / (shadowW * sc * sc)) * 0.60);
     }
 
     float2 sliceDir = normalize(meta.xy + float2(1e-4, 0.0));
@@ -444,81 +451,189 @@ void drawEnemy(float2 p, float4 e, float4 meta, float lightning, inout float3 co
     float2 q = rel;
     float cutLine = 0.0;
     float inkSpray = 0.0;
-    if (kind > 2.5) {
-        float sep = (0.010 + deathT * 0.058) * sc;
+    if (isDying) {
+        float sep = (0.011 + deathT * 0.062) * sc;
         q -= sliceNorm * ((side >= 0.0) ? sep : -sep);
-        q.y += ((side >= 0.0) ? -deathT * 0.022 : deathT * 0.026) * sc;
-        cutLine = smoothstep(0.0020 * sc, 0.0004 * sc, abs(side))
+        q.y += ((side >= 0.0) ? -deathT * 0.024 : deathT * 0.028) * sc;
+        cutLine = smoothstep(0.0024 * sc, 0.0004 * sc, abs(side))
                 * (1.0 - smoothstep(0.18, 0.72, deathT))
-                * smoothstep(0.064 * sc, 0.012 * sc, abs(dot(rel, sliceDir)));
-        float sprayCoord = dot(rel, sliceDir) - deathT * 0.095 * sc;
-        inkSpray = smoothstep(0.022 * sc, 0.0, abs(side))
-                 * smoothstep(0.0, 0.09 * sc, dot(rel, sliceDir))
-                 * exp(-abs(sprayCoord) * 18.0 / sc)
-                 * step(0.42, noise(rel * 55.0 / sc))
+                * smoothstep(0.072 * sc, 0.012 * sc, abs(dot(rel, sliceDir)));
+        float sprayCoord = dot(rel, sliceDir) - deathT * 0.105 * sc;
+        inkSpray = smoothstep(0.026 * sc, 0.0, abs(side))
+                 * smoothstep(0.0, 0.10 * sc, dot(rel, sliceDir))
+                 * exp(-abs(sprayCoord) * 16.0 / sc)
+                 * step(0.40, noise(rel * 58.0 / sc))
                  * (1.0 - deathT);
     }
 
     q = float2(q.x * faceX, q.y) / sc;
-    bool isBrute = (kind > 1.5 && kind < 2.5);
-    float stride = (kind < 2.5) ? sin(phase) : 0.45;
-    float lean = isBrute ? 0.015 : 0.028;
-    float topY = isBrute ? 0.036 : 0.028;
-    float tk = isBrute ? 0.0110 : 0.0062;
+    float stride = (!isDying) ? sin(phase) : 0.45;
+    float bob = (!isDying) ? abs(cos(phase)) * (isBrute ? 0.003 : 0.0045) : 0.0;
 
-    float2 hip = float2(0.0, -0.012);
-    float2 neck = float2(lean, topY);
-    float2 head = float2(lean + 0.004, topY + (isBrute ? 0.019 : 0.015));
-    float2 fA = float2(0.030 * stride, -0.056);
-    float2 fB = float2(-0.030 * stride, -0.056);
-    float2 kA = lerp(hip, fA, 0.50) + float2(0.012, 0.007 * max(stride, 0.0));
-    float2 kB = lerp(hip, fB, 0.50) + float2(0.011, 0.007 * max(-stride, 0.0));
-    float2 handF = neck + float2(0.027, -0.010 - 0.005 * stride);
-    float2 handB = neck + float2(-0.022, -0.016 + 0.005 * stride);
+    // Distinct athletic skeletal proportions per archetype
+    float lean = isBrute ? 0.012 : isSpear ? 0.014 : 0.032;
+    float hipY = (isBrute ? -0.008 : -0.011) + bob;
+    float waistY = (isBrute ? 0.012 : 0.009) + bob;
+    float chestY = (isBrute ? 0.039 : isSpear ? 0.032 : 0.029) + bob;
+    float headR = isBrute ? 0.0125 : 0.0095;
 
-    float dHead = length(q - head) - (isBrute ? 0.0135 : 0.0105);
-    float dTorso = sdTaperedSeg(q, hip, neck, tk * 0.82, tk * 1.12);
-    float d = min(dHead, dTorso);
-    d = min(d, sdTaperedSeg(q, hip, kA, tk * 0.68, tk * 0.48));
-    d = min(d, sdTaperedSeg(q, kA, fA, tk * 0.48, tk * 0.36));
-    d = min(d, sdTaperedSeg(q, hip, kB, tk * 0.68, tk * 0.48));
-    d = min(d, sdTaperedSeg(q, kB, fB, tk * 0.48, tk * 0.36));
-    d = min(d, sdTaperedSeg(q, neck, handF, tk * 0.55, tk * 0.36));
-    d = min(d, sdTaperedSeg(q, neck, handB, tk * 0.48, tk * 0.32));
+    float2 pelvis = float2(0.0, hipY);
+    float2 waist = float2(lean * 0.45, waistY);
+    float2 chest = float2(lean, chestY);
+    float2 head = float2(lean + (isBrute ? 0.003 : 0.005), chestY + (isBrute ? 0.019 : 0.015));
 
-    if (isBrute) {
-        d = min(d, sdQuad3(q, head + float2(-0.006, 0.010), head + float2(-0.021, 0.024), head + float2(-0.014, 0.038), 0.0032, 0.0007));
-        d = min(d, sdQuad3(q, head + float2(0.006, 0.010), head + float2(0.023, 0.022), head + float2(0.017, 0.036), 0.0032, 0.0007));
-        d = min(d, sdTriangle(q, neck + float2(-0.024, -0.002), neck + float2(0.024, 0.002), neck + float2(0.0, 0.013)) - 0.002);
-        d = min(d, sdTriangle(q, hip + float2(-0.020, -0.023), hip + float2(0.012, -0.018), hip + float2(0.0, 0.006)) - 0.001);
-    } else if (kind < 1.5) {
-        float2 b0 = head + float2(-0.008, 0.002);
-        d = min(d, sdQuad3(q, b0, b0 + float2(-0.024, -0.002 + 0.004 * sin(phase * 1.4)), b0 + float2(-0.042, -0.006 + 0.008 * sin(phase * 1.4 - 1.2)), 0.0022, 0.0006));
+    float strideX = isBrute ? 0.026 : isSpear ? 0.029 : 0.036;
+    float liftA = (!isDying) ? max(cos(phase), 0.0) * 0.006 : 0.0;
+    float liftB = (!isDying) ? max(-cos(phase), 0.0) * 0.006 : 0.0;
+    float2 fA = float2(strideX * stride, -0.058 + liftA);
+    float2 fB = float2(-strideX * stride, -0.058 + liftB);
+    float2 kA = lerp(pelvis, fA, 0.48) + float2(isBrute ? 0.010 : 0.014, 0.008 * max(stride, 0.0));
+    float2 kB = lerp(pelvis, fB, 0.48) + float2(isBrute ? 0.009 : 0.012, 0.008 * max(-stride, 0.0));
+
+    // Broad sculpted shoulder sockets + articulated two-segment arms
+    float2 shF = chest + float2(isBrute ? 0.016 : 0.011, -0.001);
+    float2 shB = chest + float2(isBrute ? -0.016 : -0.010, -0.002);
+    float2 elF, handF, elB, handB;
+    if (isSpear) {
+        // Two-handed leveled yari thrust stance
+        float poke = sin(phase * 1.35) * 0.006;
+        handF = chest + float2(0.031 + poke, -0.010);
+        elF = lerp(shF, handF, 0.48) + float2(-0.004, -0.008);
+        handB = chest + float2(-0.002 + poke, -0.016);
+        elB = lerp(shB, handB, 0.50) + float2(-0.007, -0.007);
+    } else if (isBrute) {
+        // Heavy forward kanabo windup
+        float heave = sin(phase) * 0.006;
+        handF = chest + float2(0.032, -0.008 + heave);
+        elF = lerp(shF, handF, 0.48) + float2(0.003, -0.011);
+        handB = chest + float2(-0.019, -0.018 - heave * 0.5);
+        elB = lerp(shB, handB, 0.46) + float2(-0.008, -0.008);
+    } else {
+        // Shinobi agile twin-dagger crouch
+        handF = chest + float2(0.029, -0.008 - 0.005 * stride);
+        elF = lerp(shF, handF, 0.46) + float2(-0.005, -0.009);
+        handB = chest + float2(-0.027, -0.010 + 0.006 * stride);
+        elB = lerp(shB, handB, 0.46) + float2(-0.007, -0.009);
     }
 
-    float bodyMask = smoothstep(0.0012, -0.0005, d) * alpha;
-    // Ultra-fast single-pass top-edge moonlight rim (zero extra SDF evaluations!)
-    float headRim = smoothstep(0.0018, 0.0, abs(dHead)) * smoothstep(0.001, 0.009, q.y - head.y) * alpha;
-    float shoulderRim = smoothstep(0.0016, 0.0, abs(dTorso)) * smoothstep(0.010, 0.028, q.y - hip.y) * smoothstep(-0.002, 0.008, (q.x - neck.x) * -sign(e.x + 1e-4) * faceX) * alpha;
+    float legThigh = isBrute ? 0.0105 : isSpear ? 0.0072 : 0.0064;
+    float legKnee  = isBrute ? 0.0076 : 0.0050;
+    float legAnkle = isBrute ? 0.0062 : 0.0038;
+    float armUp    = isBrute ? 0.0086 : 0.0052;
+    float armFore  = isBrute ? 0.0074 : 0.0042;
+    float armWrist = isBrute ? 0.0056 : 0.0032;
 
-    // Slender curved katana / odachi weapon
-    float2 wTip = handF + (isBrute ? float2(0.068, -0.020) : float2(0.052, 0.016));
-    float2 wMid = lerp(handF, wTip, 0.52) + float2(-0.003, 0.006);
-    float bladeMask = smoothstep(0.0010, -0.0003, sdQuad3(q, handF, wMid, wTip, isBrute ? 0.0018 : 0.0012, 0.0003)) * alpha;
-    float eye = smoothstep(0.0022, 0.0006, length(q - (head + float2(0.005, 0.0015)))) * alpha;
+    // Sculpted V-taper athletic torso (broad chest/lats -> cinched waist -> hips)
+    float dTorso = sdTaperedSeg(q, waist, chest, isBrute ? 0.0145 : isSpear ? 0.0092 : 0.0078, isBrute ? 0.0230 : isSpear ? 0.0138 : 0.0118);
+    dTorso = min(dTorso, sdTaperedSeg(q, pelvis, waist, isBrute ? 0.0155 : isSpear ? 0.0098 : 0.0082, isBrute ? 0.0140 : 0.0084));
+    dTorso = min(dTorso, sdTaperedSeg(q, shB, shF, armUp * 0.85, armUp * 0.85));
+
+    float dHead = length(q - head) - headR;
+    float d = min(dHead, dTorso);
+    // Athletic thighs + sculpted calves + feet
+    d = min(d, sdTaperedSeg(q, pelvis + float2(0.004, 0.0), kA, legThigh, legKnee));
+    d = min(d, sdTaperedSeg(q, kA, fA, legKnee, legAnkle));
+    d = min(d, sdTaperedSeg(q, fA, fA + float2(0.009, 0.0), legAnkle * 0.9, 0.0022));
+    d = min(d, sdTaperedSeg(q, pelvis + float2(-0.004, 0.0), kB, legThigh, legKnee));
+    d = min(d, sdTaperedSeg(q, kB, fB, legKnee, legAnkle));
+    d = min(d, sdTaperedSeg(q, fB, fB + float2(0.009, 0.0), legAnkle * 0.9, 0.0022));
+    // Sculpted biceps + armored forearms
+    d = min(d, sdTaperedSeg(q, shF, elF, armUp, armFore));
+    d = min(d, sdTaperedSeg(q, elF, handF, armFore, armWrist));
+    d = min(d, sdTaperedSeg(q, shB, elB, armUp * 0.94, armFore * 0.92));
+    d = min(d, sdTaperedSeg(q, elB, handB, armFore * 0.92, armWrist * 0.9));
+
+    float dWeapon = 1e4;
+    float dTassel = 1e4;
+    float dAccentBand = 1e4;
+    float3 accentCol = float3(0.75, 0.14, 0.14);
+
+    if (isBrute) {
+        // Sweeping samurai kabuto horns (kuwagata) + layered sode pauldrons + kusazuri tassets
+        d = min(d, sdQuad3(q, head + float2(-0.006, 0.010), head + float2(-0.025, 0.025), head + float2(-0.017, 0.044), 0.0038, 0.0007));
+        d = min(d, sdQuad3(q, head + float2(0.006, 0.010), head + float2(0.026, 0.023), head + float2(0.019, 0.042), 0.0038, 0.0007));
+        d = min(d, sdTriangle(q, head + float2(-0.018, -0.001), head + float2(0.016, -0.002), head + float2(0.0, 0.016)) - 0.0015);
+        d = min(d, sdTriangle(q, shB + float2(-0.014, -0.012), shB + float2(0.006, -0.008), shB + float2(0.002, 0.010)) - 0.0025);
+        d = min(d, sdTriangle(q, shF + float2(-0.005, -0.008), shF + float2(0.016, -0.012), shF + float2(0.0, 0.010)) - 0.0025);
+        d = min(d, sdTriangle(q, pelvis + float2(-0.024, -0.024), pelvis + float2(0.018, -0.020), pelvis + float2(0.0, 0.009)) - 0.0018);
+        // Heavy studded iron kanabo war club
+        float2 kEnd = handF + float2(0.068, 0.036);
+        dWeapon = sdTaperedSeg(q, handF - float2(0.014, 0.007), kEnd, 0.0028, 0.0076);
+        // Iron studs glint silhouette along club tip
+        dWeapon = min(dWeapon, length(q - lerp(handF, kEnd, 0.72) - float2(-0.004, 0.008)) - 0.0022);
+        dWeapon = min(dWeapon, length(q - lerp(handF, kEnd, 0.88) - float2(0.004, -0.008)) - 0.0022);
+        accentCol = float3(0.92, 0.36, 0.14);
+    } else if (isSpear) {
+        // Ashigaru conical jingasa war helmet + shoulder guard + hip armor skirt
+        float jW = 0.033;
+        float jBase = head.y + 0.003;
+        float jApex = head.y + 0.018;
+        float dxJ = abs(q.x - (head.x + 0.001));
+        float jProf = jBase + (jApex - jBase) * pow(saturate(1.0 - dxJ / jW), 1.25);
+        float dJing = 1e4;
+        if (dxJ <= jW + 0.003 && q.y >= jBase - 0.003 && q.y <= jApex + 0.003) {
+            dJing = max(q.y - jProf, (jBase - 0.001) - q.y);
+        }
+        d = min(d, dJing);
+        d = min(d, sdTriangle(q, pelvis + float2(-0.019, -0.019), pelvis + float2(0.014, -0.016), pelvis + float2(0.0, 0.007)) - 0.001);
+        d = min(d, sdTriangle(q, shB + float2(-0.009, -0.008), shB + float2(0.006, -0.006), shB + float2(0.0, 0.008)) - 0.0012);
+        // Subtle brass/amber jingasa emblem band
+        dAccentBand = sdSegment(q, float2(head.x - 0.014, jBase + 0.003), float2(head.x + 0.015, jBase + 0.003)) - 0.0012;
+        // Long two-handed yari spear + gleaming leaf spearhead + crimson tassel
+        float2 spDir = normalize(float2(0.985, 0.17));
+        float2 spTail = handB - spDir * 0.044;
+        float2 spCollar = handF + spDir * 0.088;
+        float2 spTip = spCollar + spDir * 0.028;
+        float2 spNorm = float2(-spDir.y, spDir.x);
+        dWeapon = sdTaperedSeg(q, spTail, spCollar, 0.0016, 0.0018);
+        dWeapon = min(dWeapon, sdTriangle(q, spCollar - spNorm * 0.0042, spCollar + spNorm * 0.0042, spTip));
+        // Waving crimson tassel hanging beneath spear collar
+        float tasWave = sin(t * 7.5 + phase) * 0.005;
+        dTassel = sdQuad3(q, spCollar - spDir * 0.004, spCollar + float2(-0.008, -0.014 + tasWave * 0.4), spCollar + float2(-0.016, -0.028 + tasWave), 0.0028, 0.0010);
+        accentCol = float3(0.84, 0.11, 0.14);
+    } else {
+        // Shinobi Runner: hood wrap, forked fluttering hachimaki tails & twin curved tanto
+        float2 b0 = head + float2(-0.008, 0.003);
+        float w1 = sin(phase * 1.4 + t * 5.0) * 0.005;
+        float w2 = sin(phase * 1.4 + t * 5.0 - 1.4) * 0.008;
+        dTassel = min(
+            sdQuad3(q, b0, b0 + float2(-0.022, 0.001 + w1), b0 + float2(-0.044, -0.004 + w2), 0.0022, 0.0005),
+            sdQuad3(q, b0 + float2(0.0, -0.002), b0 + float2(-0.018, -0.007 + w1 * 0.7), b0 + float2(-0.036, -0.015 + w2 * 0.8), 0.0018, 0.0004)
+        );
+        // Subtle hooded shoulder mantle silhouette
+        d = min(d, sdTriangle(q, chest + float2(-0.008, 0.003), chest + float2(-0.024, -0.016), chest + float2(0.004, -0.012)));
+        // Twin curved tanto daggers (forward + reverse grip)
+        float2 tipF = handF + float2(0.034, 0.010);
+        float2 tipB = handB + float2(-0.026, -0.014);
+        dWeapon = sdQuad3(q, handF, lerp(handF, tipF, 0.52) + float2(-0.002, 0.004), tipF, 0.0016, 0.0003);
+        dWeapon = min(dWeapon, sdQuad3(q, handB, lerp(handB, tipB, 0.50) + float2(0.002, 0.003), tipB, 0.0014, 0.0003));
+        accentCol = float3(0.76, 0.09, 0.14);
+    }
+
+    float bodyMask = smoothstep(0.0011, -0.0005, d) * alpha;
+    // Ultra-fast single-pass top-edge moonlight rim (zero extra SDF evaluations!)
+    float headRim = smoothstep(0.0018, 0.0, abs(dHead)) * smoothstep(0.001, 0.008, q.y - head.y) * alpha;
+    float shoulderRim = smoothstep(0.0016, 0.0, abs(dTorso)) * smoothstep(0.012, 0.029, q.y - pelvis.y) * alpha;
+    float weaponMask = smoothstep(0.0010, -0.0003, dWeapon) * alpha;
+    float tasselMask = smoothstep(0.0011, -0.0003, dTassel) * alpha;
+    float bandMask = smoothstep(0.0010, -0.0003, dAccentBand) * alpha;
+    float eye = smoothstep(0.0022, 0.0006, length(q - (head + float2(0.0052, 0.0012)))) * alpha;
 
     float telegraph = saturate(meta.w);
-    float3 rimCol = lerp(float3(0.68, 0.74, 0.84), float3(1.0, 1.0, 1.08), lightning * 0.65);
+    float3 rimCol = lerp(float3(0.70, 0.76, 0.86), float3(1.04, 1.04, 1.12), lightning * 0.65);
+    col = lerp(col, accentCol * (0.90 + 0.25 * lightning), tasselMask);
     col = lerp(col, float3(0.008, 0.010, 0.016), bodyMask);
-    col += rimCol * saturate(headRim + shoulderRim * 0.75) * 0.82;
-    col = lerp(col, lerp(float3(0.55, 0.60, 0.70), float3(1.10, 0.88, 0.62), telegraph * 0.85), bladeMask);
-    col += (isBrute ? float3(1.15, 0.45, 0.16) : float3(0.95, 0.18, 0.22)) * eye;
-    col += float3(1.20, 1.05, 0.96) * cutLine * 1.15;
-    col = lerp(col, float3(0.62, 0.05, 0.08), inkSpray * 0.88);
+    col = lerp(col, float3(0.76, 0.56, 0.26), bandMask * 0.85);
+    col += rimCol * saturate(headRim + shoulderRim * 0.72) * 0.85;
+    col = lerp(col, lerp(float3(0.56, 0.62, 0.72), float3(1.16, 0.90, 0.62), telegraph * 0.88), weaponMask);
+    float3 eyeCol = isBrute ? float3(1.22, 0.44, 0.14) : isSpear ? float3(1.12, 0.78, 0.28) : float3(0.98, 0.18, 0.22);
+    col += eyeCol * eye;
+    col += float3(1.24, 1.08, 0.98) * cutLine * 1.18;
+    col = lerp(col, float3(0.64, 0.05, 0.08), inkSpray * 0.88);
 }
 
 void drawHero(float2 p, float t, float lightning, inout float3 col) {
-    float sc = 1.58;
+    float sc = 1.66;
     float2 rel = p - hero.xy;
     float facing = hero.z;
     float dash = saturate(hero.w);
@@ -526,95 +641,121 @@ void drawHero(float2 p, float t, float lightning, inout float3 col) {
     float bladeAng = hero_anim.y;
     float frenzy = saturate(hero_anim.z);
 
-    float2 sp = float2(rel.x, (rel.y + 0.062 * sc) * 3.8);
-    col *= (1.0 - exp(-dot(sp, sp) / (0.0022 * sc * sc)) * 0.65);
-    if (abs(rel.x) > 0.36 || abs(rel.y) > 0.36) return;
+    float2 sp = float2(rel.x, (rel.y + 0.064 * sc) * 3.8);
+    col *= (1.0 - exp(-dot(sp, sp) / (0.0025 * sc * sc)) * 0.68);
+    if (abs(rel.x) > 0.39 || abs(rel.y) > 0.39) return;
 
     float faceX = (cos(facing) >= 0.0) ? 1.0 : -1.0;
     float2 q = float2(rel.x * faceX, rel.y) / sc;
 
     float breath = sin(t * 2.8) * 0.0022;
-    float lean = lerp(0.010, 0.044, dash);
+    float lean = lerp(0.012, 0.048, dash);
     float crouch = lerp(0.004, 0.014, dash);
-    float2 hip = float2(-0.006 * dash, -0.013 - crouch + breath);
-    float2 neck = float2(lean, 0.032 - crouch + breath);
-    float2 head = float2(lean + 0.005, 0.050 - crouch + breath);
-    float2 fF = float2(lerp(0.028, 0.052, dash), -0.062);
-    float2 fB = float2(lerp(-0.028, -0.058, dash), -0.062);
-    float2 kF = lerp(hip, fF, 0.50) + float2(0.016, 0.006);
-    float2 kB = lerp(hip, fB, 0.50) + float2(-0.008, 0.007);
+    float2 pelvis = float2(-0.005 * dash, -0.012 - crouch + breath);
+    float2 waist = float2(lean * 0.36, 0.008 - crouch + breath);
+    float2 chest = float2(lean, 0.032 - crouch + breath);
+    float2 head = float2(lean + 0.005, 0.051 - crouch + breath);
 
-    // Attached flowing double-tail vermilion scarf
-    float2 collar = neck + float2(0.0, 0.003);
-    float dCollar = sdSegment(q, collar + float2(-0.011, 0.001), collar + float2(0.011, -0.001)) - 0.0042;
-    float sLen = lerp(0.074, 0.130, frenzy * 0.6 + dash * 0.4);
-    float wSpd = lerp(5.5, 13.5, frenzy);
+    float2 fF = float2(lerp(0.030, 0.056, dash), -0.064);
+    float2 fB = float2(lerp(-0.030, -0.060, dash), -0.064);
+    float2 kF = lerp(pelvis, fF, 0.48) + float2(0.017, 0.007);
+    float2 kB = lerp(pelvis, fB, 0.48) + float2(-0.007, 0.008);
+
+    // Sculpted athletic shoulders
+    float2 shF = chest + float2(0.013, 0.000);
+    float2 shB = chest + float2(-0.013, -0.001);
+
+    // Attached flowing double-tail vermilion scarf + waist obi sash ribbon
+    float2 collar = chest + float2(0.0, 0.004);
+    float dCollar = sdSegment(q, collar + float2(-0.013, 0.001), collar + float2(0.013, -0.001)) - 0.0045;
+    float sLen = lerp(0.082, 0.145, frenzy * 0.6 + dash * 0.4);
+    float wSpd = lerp(5.6, 14.0, frenzy);
     float dScarf = min(
         dCollar,
-        min(sdQuad3(q, collar + float2(-0.005, 0.001), collar + float2(-sLen * 0.45, -0.002 + sin(t * wSpd) * 0.010), collar + float2(-sLen, -0.012 + sin(t * wSpd - 1.8) * 0.018), 0.0044, 0.0010),
-            sdQuad3(q, collar + float2(-0.006, -0.002), collar + float2(-sLen * 0.36, -0.010 + sin(t * wSpd - 0.7) * 0.008), collar + float2(-sLen * 0.76, -0.022 + sin(t * wSpd - 2.3) * 0.014), 0.0034, 0.0008))
+        min(sdQuad3(q, collar + float2(-0.005, 0.001), collar + float2(-sLen * 0.45, -0.002 + sin(t * wSpd) * 0.011), collar + float2(-sLen, -0.012 + sin(t * wSpd - 1.8) * 0.020), 0.0048, 0.0010),
+            sdQuad3(q, collar + float2(-0.006, -0.002), collar + float2(-sLen * 0.36, -0.011 + sin(t * wSpd - 0.7) * 0.009), collar + float2(-sLen * 0.78, -0.024 + sin(t * wSpd - 2.3) * 0.015), 0.0036, 0.0008))
     );
-    float3 scarfCol = float3(0.78, 0.06, 0.095) * (0.92 + 0.28 * lightning);
-    col = lerp(col, scarfCol, smoothstep(0.0012, -0.0004, dScarf));
+    float dObi = sdSegment(q, waist + float2(-0.010, 0.0), waist + float2(0.010, -0.001)) - 0.0038;
+    float dObiTail = sdQuad3(q, waist + float2(-0.008, -0.001), waist + float2(-0.024 - dash * 0.010, -0.010 + sin(t * wSpd - 0.4) * 0.005), waist + float2(-0.042 - dash * 0.018, -0.022 + sin(t * wSpd - 1.5) * 0.008), 0.0026, 0.0008);
+    float3 scarfCol = float3(0.84, 0.07, 0.10) * (0.94 + 0.28 * lightning);
+    col = lerp(col, scarfCol, smoothstep(0.0012, -0.0004, min(dScarf, dObiTail)));
 
     // Katana in world space
     float2 bDir = float2(cos(bladeAng), sin(bladeAng));
     float2 bNorm = float2(-bDir.y, bDir.x);
-    float2 gripW = hero.xy + float2(faceX * (neck.x + 0.020), neck.y - 0.011) * sc;
-    float2 pommelW = gripW - bDir * (0.030 * sc);
-    float2 tipW = gripW + bDir * ((0.126 + frenzy * 0.012) * sc);
-    float2 midW = lerp(gripW, tipW, 0.56) + bNorm * (0.008 * sc);
-    float dBlade = sdQuad3(p, gripW, midW, tipW, 0.0020 * sc, 0.0004 * sc);
-    float dHilt = sdSegment(p, pommelW, gripW) - 0.0020 * sc;
-    float dGuard = sdSegment(p, gripW - bNorm * 0.0080 * sc, gripW + bNorm * 0.0080 * sc) - 0.0014 * sc;
+    float2 gripW = hero.xy + float2(faceX * (chest.x + 0.023), chest.y - 0.011) * sc;
+    float2 pommelW = gripW - bDir * (0.033 * sc);
+    float2 tipW = gripW + bDir * ((0.132 + frenzy * 0.014) * sc);
+    float2 midW = lerp(gripW, tipW, 0.56) + bNorm * (0.0085 * sc);
+    float dBlade = sdQuad3(p, gripW, midW, tipW, 0.0022 * sc, 0.0004 * sc);
+    float dHilt = sdSegment(p, pommelW, gripW) - 0.0022 * sc;
+    float dGuard = sdSegment(p, gripW - bNorm * 0.0090 * sc, gripW + bNorm * 0.0090 * sc) - 0.0016 * sc;
 
-    float2 handT = float2((gripW.x - hero.x) * faceX, gripW.y - hero.y) / sc;
-    float2 elbowF = lerp(neck, handT, 0.52) + float2(0.005, -0.010);
+    float2 handF = float2((gripW.x - hero.x) * faceX, gripW.y - hero.y) / sc;
+    float2 elbowF = lerp(shF, handF, 0.52) + float2(0.004, -0.011);
+    float2 handB = chest + float2(-0.020 - dash * 0.008, -0.016 + 0.004 * swing);
+    float2 elbowB = lerp(shB, handB, 0.50) + float2(-0.007, -0.008);
 
-    // Hero silhouette w/ crisp triangular hakama AND flowing haori shoulder drape!
-    float d = length(q - head) - 0.0118;
-    d = min(d, sdTaperedSeg(q, hip, neck, 0.0076, 0.0102));
-    d = min(d, sdTriangle(q, hip + float2(-0.030 - dash * 0.012, -0.024), hip + float2(0.012, -0.016), hip + float2(0.004, 0.010)) - 0.0012);
-    // Short fluttering haori cloak corner behind shoulder
-    float cloakWave = sin(t * 7.0) * 0.004;
-    d = min(d, sdTriangle(q, neck + float2(-0.004, 0.001), neck + float2(-0.034 - dash * 0.016, -0.028 + cloakWave), neck + float2(-0.010, -0.036)));
-    d = min(d, sdTaperedSeg(q, hip, kF, 0.0066, 0.0048));
-    d = min(d, sdTaperedSeg(q, kF, fF, 0.0048, 0.0034));
-    d = min(d, sdTaperedSeg(q, hip, kB, 0.0066, 0.0048));
-    d = min(d, sdTaperedSeg(q, kB, fB, 0.0048, 0.0034));
-    d = min(d, sdTaperedSeg(q, neck, elbowF, 0.0052, 0.0040));
-    d = min(d, sdTaperedSeg(q, elbowF, handT, 0.0040, 0.0032));
+    // Sculpted athletic Ronin torso, pleated hakama, armored kote & flowing haori mantle
+    float dTorso = sdTaperedSeg(q, waist, chest, 0.0086, 0.0142);
+    dTorso = min(dTorso, sdTaperedSeg(q, pelvis, waist, 0.0102, 0.0086));
+    dTorso = min(dTorso, sdTaperedSeg(q, shB, shF, 0.0052, 0.0052));
+    // Layered sode shoulder guard plates
+    dTorso = min(dTorso, sdTriangle(q, shB + float2(-0.010, -0.009), shB + float2(0.006, -0.006), shB + float2(0.0, 0.009)) - 0.0012);
+    dTorso = min(dTorso, sdTriangle(q, shF + float2(-0.005, -0.006), shF + float2(0.011, -0.009), shF + float2(0.0, 0.009)) - 0.0010);
+
+    float d = min(length(q - head) - 0.0112, dTorso);
+    // Fuller pleated hakama skirts fluttering with dash
+    float hemWave = sin(t * 6.4) * 0.003;
+    d = min(d, sdTriangle(q, pelvis + float2(-0.036 - dash * 0.014, -0.028 + hemWave), pelvis + float2(0.016, -0.020), pelvis + float2(0.004, 0.011)) - 0.0016);
+    d = min(d, sdTriangle(q, pelvis + float2(-0.012, -0.023), pelvis + float2(0.028 + dash * 0.008, -0.029 - hemWave * 0.7), pelvis + float2(0.006, 0.008)) - 0.0010);
+    // Dramatic windswept haori coat tails behind shoulders
+    float cloakWave = sin(t * 7.2) * 0.005;
+    d = min(d, sdTriangle(q, chest + float2(-0.005, 0.002), chest + float2(-0.044 - dash * 0.018, -0.032 + cloakWave), chest + float2(-0.012, -0.040)));
+    // Athletic legs + shin suneate greaves
+    d = min(d, sdTaperedSeg(q, pelvis + float2(0.005, 0.0), kF, 0.0076, 0.0054));
+    d = min(d, sdTaperedSeg(q, kF, fF, 0.0054, 0.0040));
+    d = min(d, sdTaperedSeg(q, fF, fF + float2(0.011, 0.0), 0.0038, 0.0022));
+    d = min(d, sdTaperedSeg(q, pelvis + float2(-0.005, 0.0), kB, 0.0076, 0.0054));
+    d = min(d, sdTaperedSeg(q, kB, fB, 0.0054, 0.0040));
+    d = min(d, sdTaperedSeg(q, fB, fB + float2(0.010, 0.0), 0.0038, 0.0022));
+    // Sculpted arms w/ armored kote forearm bracers
+    d = min(d, sdTaperedSeg(q, shF, elbowF, 0.0058, 0.0046));
+    d = min(d, sdTaperedSeg(q, elbowF, handF, 0.0048, 0.0036));
+    d = min(d, sdTaperedSeg(q, shB, elbowB, 0.0054, 0.0042));
+    d = min(d, sdTaperedSeg(q, elbowB, handB, 0.0044, 0.0034));
 
     // Sleek authentic low-profile Ronin Kasa hat
-    float hatW = 0.052;
+    float hatW = 0.056;
     float hatBaseY = head.y + 0.0025;
-    float hatApexY = head.y + 0.024;
+    float hatApexY = head.y + 0.025;
     float dxH = abs(q.x - (head.x + 0.001));
-    float hatProfile = hatBaseY + (hatApexY - hatBaseY) * pow(saturate(1.0 - dxH / hatW), 1.35);
+    float hatProfile = hatBaseY + (hatApexY - hatBaseY) * pow(saturate(1.0 - dxH / hatW), 1.32);
     float dHat = 1e4;
     if (dxH <= hatW + 0.004 && q.y >= hatBaseY - 0.004 && q.y <= hatApexY + 0.004) {
         dHat = max(q.y - hatProfile, (hatBaseY - 0.0005) - q.y);
     }
-    dHat = min(dHat, sdQuad3(q, float2(head.x - hatW, hatBaseY), float2(head.x + 0.001, hatApexY + 0.0015), float2(head.x + hatW, hatBaseY), 0.0012, 0.0012));
+    dHat = min(dHat, sdQuad3(q, float2(head.x - hatW, hatBaseY), float2(head.x + 0.001, hatApexY + 0.0018), float2(head.x + hatW, hatBaseY), 0.0013, 0.0013));
 
     float bodyMask = smoothstep(0.0011, -0.0004, min(d, dHat));
     // Ultra-fast single-pass analytical moonlight rim ONLY on kasa hat crown & upper shoulders!
-    float hatRim = smoothstep(0.0018, 0.0, abs(q.y - hatProfile)) * step(dxH, hatW * 0.96);
-    float shoulderRim = smoothstep(0.0015, 0.0, abs(d)) * smoothstep(0.015, 0.032, q.y - hip.y) * step(q.y, hatBaseY);
-    float3 rimCol = lerp(float3(0.84, 0.88, 0.94), float3(1.12, 1.08, 1.05), lightning * 0.65);
+    float hatRim = smoothstep(0.0019, 0.0, abs(q.y - hatProfile)) * step(dxH, hatW * 0.96);
+    float shoulderRim = smoothstep(0.0016, 0.0, abs(dTorso)) * smoothstep(0.016, 0.033, q.y - pelvis.y) * step(q.y, hatBaseY);
+    float3 rimCol = lerp(float3(0.86, 0.90, 0.96), float3(1.14, 1.10, 1.06), lightning * 0.65);
 
     col = lerp(col, float3(0.007, 0.009, 0.014), bodyMask);
-    col = lerp(col, scarfCol * 1.08, smoothstep(0.0010, -0.0003, dCollar));
-    col += rimCol * saturate(hatRim * 1.05 + shoulderRim * 0.55);
+    col = lerp(col, scarfCol * 1.08, smoothstep(0.0010, -0.0003, min(dCollar, dObi)));
+    col += rimCol * saturate(hatRim * 1.08 + shoulderRim * 0.62);
 
-    // Polished razor steel katana
-    col = lerp(col, float3(0.10, 0.08, 0.09), smoothstep(0.0011 * sc, -0.0003 * sc, min(dHilt, dGuard)));
-    col = lerp(col, lerp(float3(0.78, 0.84, 0.92), float3(1.20, 1.17, 1.12), max(frenzy, swing)), smoothstep(0.0010 * sc, -0.0003 * sc, dBlade));
+    // Polished razor steel katana w/ ornate warm brass tsuba guard
+    col = lerp(col, float3(0.11, 0.08, 0.08), smoothstep(0.0011 * sc, -0.0003 * sc, dHilt));
+    col = lerp(col, float3(0.76, 0.56, 0.24), smoothstep(0.0011 * sc, -0.0003 * sc, dGuard));
+    col = lerp(col, lerp(float3(0.82, 0.88, 0.96), float3(1.24, 1.20, 1.14), max(frenzy, swing)), smoothstep(0.0010 * sc, -0.0003 * sc, dBlade));
 
     // Crisp eye slit glint under kasa shadow
-    col += lerp(float3(0.95, 0.16, 0.20), float3(1.15, 0.94, 0.72), frenzy * 0.45)
-         * smoothstep(0.0022, 0.0006, length(q - (head + float2(0.0058, -0.0018))))
-         * (0.60 + 0.40 * frenzy);
+    col += lerp(float3(0.98, 0.16, 0.20), float3(1.18, 0.96, 0.72), frenzy * 0.45)
+         * smoothstep(0.0022, 0.0006, length(q - (head + float2(0.0060, -0.0018))))
+         * (0.64 + 0.36 * frenzy);
 }
 
 float3 acesToneMap(float3 x) {
@@ -651,7 +792,7 @@ float4 fs_main(Varyings input) : SV_Target {
 
     [loop]
     for (int i = 0; i < 16; ++i) {
-        drawEnemy(p, enemies[i], enemy_meta[i], lightning, col);
+        drawEnemy(p, enemies[i], enemy_meta[i], t, lightning, col);
     }
 
     drawHero(p, t, lightning, col);

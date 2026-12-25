@@ -355,7 +355,7 @@ fn build_native_options(transparent: bool, backends: wgpu::Backends) -> eframe::
             .with_inner_size([1120.0, 680.0])
             .with_min_inner_size([960.0, 600.0])
             .with_resizable(true)
-            .with_maximize_button(false)
+            .with_maximize_button(true)
             .with_decorations(false)
             .with_transparent(transparent)
             .with_drag_and_drop(true),
@@ -539,14 +539,13 @@ enum Filter {
     All,
     Videos,
     Shaders,
-    Web,
+    Packs,
     Favorites,
 }
 
 enum Dialog {
     Rename { id: String, title: String },
     Remove { id: String, title: String },
-    AddUrl { url: String },
 }
 
 #[allow(dead_code)]
@@ -644,6 +643,9 @@ struct Studio {
     hue_shift: f32,
     blur: f32,
     vignette: f32,
+    clock_scale: f32,
+    clock_opacity: f32,
+    focus_search: bool,
     transparent: bool,
 }
 
@@ -708,6 +710,9 @@ impl Studio {
             hue_shift: config.hue_shift,
             blur: config.blur,
             vignette: config.vignette,
+            clock_scale: config.clock_scale,
+            clock_opacity: config.clock_opacity,
+            focus_search: false,
             snapshot: Snapshot {
                 config,
                 ..Default::default()
@@ -911,7 +916,7 @@ impl Studio {
             ));
             return;
         }
-        if matches!(command, Command::Import(_)) {
+        if matches!(command, Command::Import(_) | Command::ImportKwallFolder(_)) {
             self.importing = true;
         }
         if self.requests.send(command).is_err() {
@@ -930,7 +935,7 @@ impl Studio {
         } else {
             picker.add_filter(
                 "All Wallpapers",
-                &["mp4", "webm", "mkv", "wgsl", "hlsl", "html", "htm", "zip"],
+                &["mp4", "webm", "mkv", "wgsl", "hlsl", "kwall", "json"],
             )
         };
         if let Some(paths) = picker.pick_files() {
@@ -944,59 +949,16 @@ impl Studio {
         }
     }
 
-    fn pick_web_folder(&mut self) {
+    fn pick_pack_folder(&mut self) {
         if self.importing {
             return;
         }
         if let Some(folder) = rfd::FileDialog::new()
-            .set_title("Select interactive HTML/WebGL wallpaper folder")
+            .set_title("Select native .kwall pack or data.js texture-shader folder")
             .pick_folder()
             && !folder.as_os_str().is_empty()
         {
-            self.command(Command::ImportWebFolder(folder));
-        }
-    }
-
-    fn open_web_controls(&mut self, item: &Wallpaper) {
-        let target = if item.kind == kinetikwall_shared::Kind::Url {
-            match item.url.clone() {
-                Some(u) if u.starts_with("https://") => u,
-                _ => return self.external_error("Invalid wallpaper URL.".into()),
-            }
-        } else if let Some(path) = item.path.as_deref() {
-            let raw = kinetikwall_shared::regular_path(path)
-                .to_string_lossy()
-                .replace('\\', "/")
-                .replace('%', "%25")
-                .replace(' ', "%20");
-            format!("file:///{raw}")
-        } else {
-            return self.external_error("Interactive wallpaper path is missing.".into());
-        };
-        let candidates = [
-            std::env::var_os("ProgramFiles(x86)")
-                .map(|p| PathBuf::from(p).join(r"Microsoft\Edge\Application\msedge.exe")),
-            std::env::var_os("ProgramFiles")
-                .map(|p| PathBuf::from(p).join(r"Microsoft\Edge\Application\msedge.exe")),
-            std::env::var_os("ProgramFiles")
-                .map(|p| PathBuf::from(p).join(r"Google\Chrome\Application\chrome.exe")),
-        ];
-        if let Some(browser) = candidates.into_iter().flatten().find(|p| p.is_file()) {
-            let profile = config_dir()
-                .map(|d| d.join("interactive-controls-profile"))
-                .unwrap_or_else(|_| std::env::temp_dir().join("kinetikwall-controls"));
-            let _ = fs::create_dir_all(&profile);
-            if let Err(err) = Process::new(browser)
-                .arg(format!("--app={target}"))
-                .arg(format!("--user-data-dir={}", profile.display()))
-                .arg("--window-size=1100,660")
-                .arg("--autoplay-policy=no-user-gesture-required")
-                .spawn()
-            {
-                self.external_error(err.to_string());
-            }
-        } else {
-            self.external_error("Microsoft Edge or Google Chrome is required for interactive controls.".into());
+            self.command(Command::ImportKwallFolder(folder));
         }
     }
 
@@ -1062,6 +1024,8 @@ impl Studio {
                         self.hue_shift = config.hue_shift;
                         self.blur = config.blur;
                         self.vignette = config.vignette;
+                        self.clock_scale = config.clock_scale;
+                        self.clock_opacity = config.clock_opacity;
                     }
                     self.connected = true;
                     self.connection_error = None;
@@ -1159,7 +1123,7 @@ impl Studio {
             icon(
                 ui,
                 Rect::from_center_size(r.center(), Vec2::splat(30.0)),
-                if item.kind.web() {
+                if item.kind.native_pack() {
                     "displays"
                 } else if item.kind.shader() {
                     "shaders"
@@ -1233,6 +1197,46 @@ impl Studio {
             );
         }
         let button_width = 42.0;
+        let pause_pill = match t.status.as_str() {
+            "Paused for fullscreen app" => Some((
+                "Paused · Fullscreen",
+                Color32::from_rgba_unmultiplied(180, 83, 9, 210),
+                Color32::from_rgb(254, 243, 199),
+            )),
+            "Paused on battery" => Some((
+                "Paused · Battery",
+                Color32::from_rgba_unmultiplied(180, 83, 9, 210),
+                Color32::from_rgb(254, 243, 199),
+            )),
+            "Paused" => Some((
+                "Paused · Manual",
+                Color32::from_rgba_unmultiplied(92, 64, 32, 200),
+                Color32::from_rgb(253, 230, 138),
+            )),
+            "Playback unavailable" => Some((
+                "Playback Error",
+                Color32::from_rgba_unmultiplied(153, 27, 27, 220),
+                Color32::from_rgb(254, 226, 226),
+            )),
+            _ => None,
+        };
+        if let Some((status_label, bg, fg)) = pause_pill {
+            let status_rect = rect(
+                r.right() - button_width * 3.0 - 150.0,
+                r.center().y - 12.0,
+                138.0,
+                24.0,
+            );
+            p.rect_filled(status_rect, 7, bg);
+            text(
+                p,
+                status_rect.center(),
+                Align2::CENTER_CENTER,
+                status_label,
+                11.0,
+                fg,
+            );
+        }
         let maximized = ui
             .ctx()
             .input(|i| i.viewport().maximized.unwrap_or(false));
@@ -1404,6 +1408,22 @@ impl eframe::App for Studio {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
         }
+        if self.dialog.is_none() {
+            let (ctrl_f, esc) = ctx.input(|i| {
+                (
+                    i.modifiers.command && i.key_pressed(egui::Key::F),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if ctrl_f {
+                if !matches!(self.page, Page::Library | Page::Shaders) {
+                    self.page = Page::Library;
+                }
+                self.focus_search = true;
+            } else if esc && !self.search.is_empty() {
+                self.search.clear();
+            }
+        }
         let drops = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -1413,7 +1433,13 @@ impl eframe::App for Studio {
                 .collect::<Vec<_>>()
         });
         if !drops.is_empty() && !self.importing {
-            self.command(Command::Import(drops));
+            let (folders, files): (Vec<_>, Vec<_>) = drops.into_iter().partition(|p| p.is_dir());
+            if !files.is_empty() {
+                self.command(Command::Import(files));
+            }
+            for folder in folders.into_iter().take(5) {
+                self.command(Command::ImportKwallFolder(folder));
+            }
         }
     }
 
@@ -1588,7 +1614,7 @@ fn connection(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        let importing = matches!(command, Command::Import(_));
+        let importing = matches!(command, Command::Import(_) | Command::ImportKwallFolder(_));
         let mut reply = send(&command);
         // Restart the daemon whenever it is unreachable, not just once, so a
         // crashed wallpaper engine comes back on its own. Cooldown prevents

@@ -1,5 +1,5 @@
 #define AppName "Kinetik Wall"
-#define AppVersion "1.1.2"
+#define AppVersion "1.1.3"
 #define AppPublisher "Kinetik Labs"
 
 [Setup]
@@ -16,6 +16,10 @@ DisableDirPage=no
 UsePreviousAppDir=yes
 DirExistsWarning=auto
 AllowNoIcons=yes
+LicenseFile=..\LICENSE
+WizardImageFile=..\dist\wizard_side.bmp
+WizardSmallImageFile=..\dist\wizard_small.bmp
+WizardImageStretch=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -36,9 +40,15 @@ VersionInfoDescription=Kinetik Wall Setup
 VersionInfoProductName=Kinetik Wall
 VersionInfoProductVersion={#AppVersion}
 
+[Messages]
+WelcomeLabel1=Welcome to Kinetik Wall
+WelcomeLabel2=This wizard installs [name/ver] by Kinetik Labs — a lightweight, pure-native Windows live wallpaper engine.%n%nYou will be able to review the license, choose your exact installation folder, Start Menu group, and startup options.%n%nClick Next to continue, or Cancel to exit Setup.
+FinishedHeadingLabel=Kinetik Wall is ready
+FinishedLabel=Kinetik Wall has been installed on your computer. Click Finish to launch Studio and customize your desktop.
+
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startup"; Description: "Start Kinetik Wall automatically with Windows"; Flags: checkedonce
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+Name: "startup"; Description: "Start Kinetik Wall automatically with Windows"; GroupDescription: "Startup options:"; Flags: checkedonce
 
 [Files]
 Source: "..\dist\KinetikWall-Release\kinetikwall-daemon.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -55,16 +65,6 @@ Source: "..\dist\KinetikWall-Release\tools\dxc\ThirdPartyNotices.txt"; DestDir: 
 Source: "..\dist\KinetikWall-Release\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\ronin_storm.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\void_singularity.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\koi_eclipse.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\kinetik_pulse.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\solar_aurora.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\amber_ember.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\cyber_rain.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\ocean_biolum.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\starfield_warp.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\minimal_waves.hlsl"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
-Source: "..\dist\KinetikWall-Release\shaders\examples\kinetik_constellation.html"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion
 Source: "..\dist\KinetikWall-Release\shaders\examples\*.spv"; DestDir: "{app}\shaders\examples"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
