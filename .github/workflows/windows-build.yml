@@ -72,14 +72,16 @@ jobs:
         with:
           name: KinetikWall-win-x64
           path: artifact
-      - name: Publish unified Latest release (Windows + Linux + Android)
+      - name: Publish Kinetik Wall GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          WIN_ARTIFACT_DIR: artifact
         run: |
-          gh release view "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          if gh release view "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" --clobber \
+              artifact/KinetikWall-Setup.exe artifact/SHA256SUMS.txt
+          else
             gh release create "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" \
-              --title "Kinetik Wall ${{ github.ref_name }} (Windows + Linux + Android)" \
-              --notes "Preparing multi-platform release assets..."
-          chmod +x tools/sync-latest-release.sh
-          ./tools/sync-latest-release.sh "${{ github.ref_name }}"
+              artifact/KinetikWall-Setup.exe artifact/SHA256SUMS.txt \
+              --title "Kinetik Wall ${{ github.ref_name }}" \
+              --notes "Windows 10/11 (x64) installer for **Kinetik Wall** by Kinetik Labs. Includes Light/Dark theme + 5 accent colors, custom global hotkey, playlist auto-rotation, 5 bundled interactive HLSL shaders (including \`kinetik_pulse\` and \`solar_aurora\`), and Kinetik Store rebrand. Verified via \`SHA256SUMS.txt\`."
+          fi

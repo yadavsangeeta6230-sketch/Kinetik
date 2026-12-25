@@ -615,6 +615,7 @@ impl Daemon {
         proxy_paused: Arc<AtomicBool>,
         endpoint: Endpoint,
     ) -> Self {
+        let registered_preset = config.hotkey_preset;
         Self {
             config,
             display_list: Vec::new(),
@@ -631,7 +632,7 @@ impl Daemon {
             legacy_shell_request: false,
             hwnd,
             hotkey_registered: false,
-            registered_preset: config.hotkey_preset,
+            registered_preset,
             last_rotate: Instant::now(),
             startup: false,
             proxy_tx,

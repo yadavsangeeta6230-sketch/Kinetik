@@ -546,6 +546,7 @@ enum Dialog {
     Remove { id: String, title: String },
 }
 
+#[allow(dead_code)]
 enum UpdateState {
     Idle,
     Checking,
