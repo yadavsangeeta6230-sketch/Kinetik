@@ -2091,6 +2091,7 @@ dependencies = [
  "pollster 0.4.0",
  "raw-window-handle",
  "rustfft",
+ "serde",
  "serde_json",
  "tempfile",
  "tray-icon",

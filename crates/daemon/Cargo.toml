@@ -9,6 +9,7 @@ build = "../winres.rs"
 [dependencies]
 kinetikwall-shared.workspace = true
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 interprocess = "2.4"
 wgpu.workspace = true

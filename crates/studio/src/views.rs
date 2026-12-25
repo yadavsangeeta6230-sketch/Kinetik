@@ -12,7 +12,7 @@ use kinetikwall_shared::{
 
 use crate::{
     Dialog, Filter, Page, Studio, UpdateState,
-    style::{self, ACCENT, EDGE, MUTED, TEXT, Tone, button, child, icon, rect, tag, text, toggle},
+    style::{self, ACCENT, MUTED, TEXT, Tone, button, child, icon, rect, tag, text, toggle},
 };
 
 impl Studio {
