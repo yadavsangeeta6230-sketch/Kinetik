@@ -5,9 +5,10 @@ use eframe::egui::{
     Slider, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
 use kinetikwall_shared::{
-    AccentColor, CatalogDownloadState, ClockPosition, Command, Fps, HotkeyPreset, KwallMood,
-    Scaling, ThemeMode, Wallpaper, catalog, catalog_item_in_library, config_dir, system_executable,
-    validate_local_file,
+    AccentColor, CatalogDownloadState, ClockLayer, ClockPosition, ClockSettings, ClockStyle,
+    Command, Fps, HotkeyPreset, KwallMood, PerfSettings, PerformanceProfile, ProcessPriority,
+    RamCacheLimit, Scaling, ShaderQuality, ThemeMode, Wallpaper, catalog, catalog_item_in_library,
+    config_dir, system_executable, validate_local_file,
 };
 
 use crate::{
@@ -29,7 +30,7 @@ impl Studio {
         match self.page {
             Page::Library | Page::Shaders => self.library(ui, bounds),
             Page::Discover => self.discover(ui, bounds),
-            Page::Audio | Page::Displays | Page::Settings => {
+            Page::Audio | Page::Displays | Page::Performance | Page::Settings => {
                 let area = Rect::from_min_max(pos2(x, y + 46.0), bounds.max);
                 let mut body = child(ui, area, "tools");
                 ScrollArea::vertical()
@@ -40,6 +41,7 @@ impl Studio {
                         match self.page {
                             Page::Audio => self.audio(ui),
                             Page::Displays => self.displays(ui),
+                            Page::Performance => self.performance(ui),
                             Page::Settings => self.settings(ui),
                             _ => {}
                         }
@@ -400,24 +402,142 @@ impl Studio {
     fn library(&mut self, ui: &mut Ui, bounds: Rect) {
         let shaders = self.page == Page::Shaders;
         let (x, y, width) = (bounds.left(), bounds.top(), bounds.width());
-        let y_search = y + 45.0;
-        let filters = [
-            (Filter::All, "All", None, 42.0),
-            (Filter::Videos, "Videos", Some("play"), 70.0),
-            (Filter::Shaders, "Shaders", Some("shaders"), 76.0),
-            (Filter::Packs, "Packs", Some("displays"), 66.0),
-            (Filter::Favorites, "Favs", Some("star_outline"), 58.0),
-        ];
-        let search_width = if shaders {
-            width
-        } else {
-            (width - 342.0).max(120.0)
-        };
-        let search = rect(x, y_search, search_width, 34.0);
+        let mut cursor_y = y + 42.0;
+
+        // Live Hero Stage Banner on Library (flagship v2.0.0 focal piece).
+        if !shaders
+            && let Some(active_item) = self
+                .snapshot
+                .config
+                .wallpaper(&self.snapshot.config.current)
+                .cloned()
+        {
+            let hero_h = 98.0;
+            let hero = rect(x, cursor_y, width, hero_h);
+            let p = ui.painter();
+            p.rect(
+                hero,
+                10,
+                Color32::from_rgba_unmultiplied(24, 18, 13, 240),
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 75)),
+                StrokeKind::Inside,
+            );
+            let thumb_r = rect(hero.left() + 10.0, hero.top() + 10.0, 140.0, hero_h - 20.0);
+            self.preview(ui, thumb_r, &active_item, CornerRadius::same(7));
+            let is_playing = self.snapshot.telemetry.status == kinetikwall_shared::RESUME_MESSAGE;
+            let info_x = thumb_r.right() + 14.0;
+            let badge_bg = if is_playing {
+                Color32::from_rgb(6, 78, 59)
+            } else {
+                Color32::from_rgb(92, 64, 32)
+            };
+            style::badge(
+                ui.painter(),
+                pos2(info_x, hero.top() + 12.0),
+                if is_playing { "NOW PLAYING" } else { "PAUSED" },
+                badge_bg,
+                if is_playing {
+                    Color32::from_rgb(167, 243, 208)
+                } else {
+                    Color32::from_rgb(253, 230, 138)
+                },
+            );
+            style::clipped_text(
+                ui.painter(),
+                rect(info_x, hero.top() + 34.0, (hero.right() - info_x - 14.0).max(80.0), 22.0),
+                &active_item.title,
+                16.5,
+                TEXT,
+            );
+            let hz_label = if self.snapshot.telemetry.monitor_hz > 0 {
+                format!(" · {} Hz", self.snapshot.telemetry.monitor_hz)
+            } else {
+                String::new()
+            };
+            style::clipped_text(
+                ui.painter(),
+                rect(info_x, hero.top() + 56.0, (hero.right() - info_x - 14.0).max(80.0), 16.0),
+                &format!(
+                    "{} · {} · {}{}",
+                    active_item.kind.label(),
+                    active_item.resolution(),
+                    self.snapshot.config.fps.label(),
+                    hz_label
+                ),
+                11.0,
+                MUTED,
+            );
+            let paused = self.snapshot.config.paused;
+            let muted = self.snapshot.config.muted;
+            let show_clock = self.snapshot.config.show_clock;
+            let ctrl_y = hero.bottom() - 27.0;
+            let mut bx = info_x;
+            for (bw, lbl, sym, tone, act) in [
+                (
+                    68.0,
+                    if paused { "Play" } else { "Pause" },
+                    Some(if paused { "play" } else { "pause" }),
+                    Tone::Primary,
+                    0u8,
+                ),
+                (58.0, "Next", None, Tone::Neutral, 1u8),
+                (68.0, "Random", None, Tone::Neutral, 2u8),
+                (
+                    30.0,
+                    "",
+                    Some(if muted { "volume_mute" } else { "volume_high" }),
+                    Tone::Neutral,
+                    3u8,
+                ),
+                (
+                    58.0,
+                    "Clock",
+                    None,
+                    if show_clock {
+                        Tone::Selected
+                    } else {
+                        Tone::Neutral
+                    },
+                    4u8,
+                ),
+            ] {
+                if bx + bw <= hero.right() - 10.0 {
+                    let resp = button(ui, rect(bx, ctrl_y, bw, 22.0), lbl, sym, tone);
+                    if resp.clicked() {
+                        match act {
+                            0 => self.command(Command::Pause(!paused)),
+                            1 => self.command(Command::Next),
+                            2 => self.command(Command::Random),
+                            3 => self.command(Command::SetMuted(!muted)),
+                            _ => {
+                                let c = &self.snapshot.config;
+                                self.command(Command::SetClock(ClockSettings {
+                                    show: !c.show_clock,
+                                    clock_24h: c.clock_24h,
+                                    show_date: c.clock_show_date,
+                                    show_seconds: c.clock_show_seconds,
+                                    position: c.clock_position,
+                                    layer: c.clock_layer,
+                                    style: c.clock_style,
+                                    accent_tint: c.clock_accent_tint,
+                                    scale: c.clock_scale,
+                                    opacity: c.clock_opacity,
+                                }));
+                            }
+                        }
+                    }
+                    bx += bw + 6.0;
+                }
+            }
+            cursor_y += hero_h + 10.0;
+        }
+
+        // Row 1: Full-width search bar (never clips at 960px min window width).
+        let search = rect(x, cursor_y, width, 32.0);
         style::panel(ui.painter(), search, 6);
-        icon(ui, rect(x + 11.0, y_search + 9.0, 16.0, 16.0), "search");
+        icon(ui, rect(x + 10.0, cursor_y + 8.0, 16.0, 16.0), "search");
         let search_resp = ui.put(
-            rect(x + 32.0, y_search + 3.0, search_width - 39.0, 28.0),
+            rect(x + 32.0, cursor_y + 3.0, width - 39.0, 26.0),
             TextEdit::singleline(&mut self.search)
                 .hint_text("Search wallpapers… (Ctrl+F)")
                 .frame(egui::Frame::NONE)
@@ -428,30 +548,9 @@ impl Studio {
             search_resp.request_focus();
             self.focus_search = false;
         }
-        if !shaders {
-            let mut next = search.right() + 9.0;
-            for (filter, label, symbol, button_width) in filters {
-                let tone = if self.filter == filter {
-                    Tone::Primary
-                } else {
-                    Tone::Neutral
-                };
-                if button(
-                    ui,
-                    rect(next, y_search, button_width, 34.0),
-                    label,
-                    symbol,
-                    tone,
-                )
-                .clicked()
-                {
-                    self.filter = filter;
-                }
-                next += button_width + 5.0;
-            }
-        }
+        cursor_y += 40.0;
 
-        let add_y = y_search + 48.0;
+        // Row 2: Action buttons.
         let label = if self.importing {
             "Importing…"
         } else if shaders {
@@ -461,20 +560,21 @@ impl Studio {
         };
         if button(
             ui,
-            rect(x, add_y, 114.0, 34.0),
+            rect(x, cursor_y, 94.0, 30.0),
             label,
             Some("plus"),
             Tone::Primary,
         )
-        .on_hover_text("Import MP4, WebM, MKV, WGSL, HLSL, or .kwall pack")
+        .on_hover_text("Import MP4, WebM, MKV, WGSL, HLSL, HTML, ZIP, or .kwall pack")
         .clicked()
         {
             self.pick(shaders);
         }
         if !shaders {
+            let mut ax = x + 100.0;
             if button(
                 ui,
-                rect(x + 122.0, add_y, 116.0, 34.0),
+                rect(ax, cursor_y, 98.0, 30.0),
                 "Import Pack",
                 Some("folder_open"),
                 Tone::Neutral,
@@ -484,30 +584,91 @@ impl Studio {
             {
                 self.pick_pack_folder();
             }
+            ax += 104.0;
             if button(
                 ui,
-                rect(x + 246.0, add_y, 86.0, 34.0),
-                "Random",
+                rect(ax, cursor_y, 96.0, 30.0),
+                "Web Folder",
+                Some("folder_open"),
+                Tone::Neutral,
+            )
+            .on_hover_text("Import a local HTML/CSS/JS interactive wallpaper folder")
+            .clicked()
+            {
+                self.pick_web_folder();
+            }
+            ax += 102.0;
+            if button(
+                ui,
+                rect(ax, cursor_y, 82.0, 30.0),
+                "Web URL",
                 Some("bolt"),
                 Tone::Neutral,
             )
-            .on_hover_text("Switch to a random wallpaper from your library")
+            .on_hover_text("Add a frameless https:// interactive web wallpaper")
             .clicked()
+            {
+                self.open_url_dialog();
+            }
+            ax += 88.0;
+            if ax + 76.0 <= bounds.right()
+                && button(
+                    ui,
+                    rect(ax, cursor_y, 76.0, 30.0),
+                    "Random",
+                    None,
+                    Tone::Neutral,
+                )
+                .on_hover_text("Switch to a random wallpaper from your library")
+                .clicked()
             {
                 self.command(Command::Random);
             }
+            cursor_y += 38.0;
+
+            // Row 3: Clean filter chips.
+            let filters = [
+                (Filter::All, "All", None, 44.0),
+                (Filter::Videos, "Videos", Some("play"), 70.0),
+                (Filter::Shaders, "Shaders", Some("shaders"), 76.0),
+                (Filter::Packs, "Packs", Some("displays"), 66.0),
+                (Filter::Web, "Web", Some("bolt"), 60.0),
+                (Filter::Favorites, "Favs", Some("star_outline"), 58.0),
+            ];
+            let mut next = x;
+            for (filter, flabel, symbol, button_width) in filters {
+                let tone = if self.filter == filter {
+                    Tone::Selected
+                } else {
+                    Tone::Neutral
+                };
+                if button(
+                    ui,
+                    rect(next, cursor_y, button_width, 26.0),
+                    flabel,
+                    symbol,
+                    tone,
+                )
+                .clicked()
+                {
+                    self.filter = filter;
+                }
+                next += button_width + 6.0;
+            }
+            cursor_y += 36.0;
         } else {
             text(
                 ui.painter(),
-                pos2(x + 126.0, add_y + 17.0),
+                pos2(x + 108.0, cursor_y + 15.0),
                 Align2::LEFT_CENTER,
                 "WGSL & HLSL GPU Shaders",
                 12.0,
                 style::muted(),
             );
+            cursor_y += 40.0;
         }
 
-        let y_grid = add_y + 50.0;
+        let y_grid = cursor_y;
         let mut grid = child(
             ui,
             Rect::from_min_max(pos2(x - 2.0, y_grid), bounds.max),
@@ -528,6 +689,7 @@ impl Studio {
                         Filter::Videos => item.kind.video(),
                         Filter::Shaders => item.kind.shader(),
                         Filter::Packs => item.kind.native_pack(),
+                        Filter::Web => item.kind.web(),
                         Filter::Favorites => item.favorite,
                     }
                 };
@@ -638,28 +800,38 @@ impl Studio {
         if active {
             style::active(ui.painter(), pos2(r.left() + 8.0, r.top() + 8.0));
         }
-        let (pill_label, pill_bg, pill_fg) = if item.kind.native_pack() {
+        let (pill_label, pill_bg, pill_fg, pill_w) = if item.kind.native_pack() {
             (
                 "KWALL",
-                Color32::from_rgba_unmultiplied(16, 185, 129, 210),
+                Color32::from_rgba_unmultiplied(16, 185, 129, 215),
                 Color32::WHITE,
+                50.0,
+            )
+        } else if item.kind.web() {
+            (
+                "WEB",
+                Color32::from_rgba_unmultiplied(124, 58, 237, 220),
+                Color32::WHITE,
+                38.0,
             )
         } else if item.kind.shader() {
             (
                 "SHADER",
-                Color32::from_rgba_unmultiplied(245, 158, 11, 220),
+                Color32::from_rgba_unmultiplied(245, 158, 11, 225),
                 Color32::from_rgb(20, 14, 6),
+                56.0,
             )
         } else {
             (
                 "VIDEO",
                 Color32::from_rgba_unmultiplied(14, 165, 233, 215),
                 Color32::WHITE,
+                48.0,
             )
         };
         style::badge(
             ui.painter(),
-            pos2(r.right() - 56.0, r.top() + 8.0),
+            pos2(r.right() - pill_w - 8.0, r.top() + 8.0),
             pill_label,
             pill_bg,
             pill_fg,
@@ -927,8 +1099,9 @@ impl Studio {
             );
         }
         let fps_row = row(80.0);
-        for (i, fps) in Fps::ALL.into_iter().enumerate() {
-            if segment(ui, fps_row, i, 3, fps.label(), config.fps == fps) {
+        let quick_fps = [Fps::Auto, Fps::Thirty, Fps::Sixty, Fps::Monitor];
+        for (i, fps) in quick_fps.into_iter().enumerate() {
+            if segment(ui, fps_row, i, quick_fps.len(), fps.label(), config.fps == fps) {
                 self.command(Command::SetFps(fps));
             }
         }
@@ -981,6 +1154,12 @@ impl Studio {
             if setting(ui, "Mouse parallax & clicks", interactive) {
                 self.command(Command::SetMouseInteractive(!interactive));
             }
+            if item.kind.web() {
+                let clean = cfg.clean_web_mode;
+                if setting(ui, "Clean desktop mode", clean) {
+                    self.command(Command::SetCleanWebMode(!clean));
+                }
+            }
             if item.kind.native_pack() {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -1000,29 +1179,66 @@ impl Studio {
                         });
                 });
             }
-            let send_clock = |this: &mut Self, show, clock_24h, show_date, position, scale, opacity| {
-                this.command(Command::SetClock {
-                    show,
-                    clock_24h,
-                    show_date,
-                    position,
-                    scale,
-                    opacity,
-                });
+            let send_clock = |this: &mut Self, next: ClockSettings| {
+                this.command(Command::SetClock(next));
+            };
+            let current_clock = |this: &Self, c: &kinetikwall_shared::Config| ClockSettings {
+                show: c.show_clock,
+                clock_24h: c.clock_24h,
+                show_date: c.clock_show_date,
+                show_seconds: c.clock_show_seconds,
+                position: c.clock_position,
+                layer: c.clock_layer,
+                style: c.clock_style,
+                accent_tint: c.clock_accent_tint,
+                scale: this.clock_scale,
+                opacity: this.clock_opacity,
             };
             let show_clock = cfg.show_clock;
             if setting(ui, "Desktop clock overlay", show_clock) {
-                send_clock(
-                    self,
-                    !show_clock,
-                    cfg.clock_24h,
-                    cfg.clock_show_date,
-                    cfg.clock_position,
-                    self.clock_scale,
-                    self.clock_opacity,
-                );
+                let mut next = current_clock(self, &cfg);
+                next.show = !show_clock;
+                send_clock(self, next);
             }
             if show_clock {
+                ui.horizontal(|ui| {
+                    ui.label("Layer");
+                    ComboBox::from_id_salt("clock_layer")
+                        .selected_text(cfg.clock_layer.label())
+                        .show_ui(ui, |ui| {
+                            for layer in ClockLayer::ALL {
+                                if ui
+                                    .selectable_label(cfg.clock_layer == layer, layer.label())
+                                    .clicked()
+                                    && cfg.clock_layer != layer
+                                {
+                                    let mut next = current_clock(self, &cfg);
+                                    next.show = true;
+                                    next.layer = layer;
+                                    send_clock(self, next);
+                                }
+                            }
+                        });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Style");
+                    ComboBox::from_id_salt("clock_style")
+                        .selected_text(cfg.clock_style.label())
+                        .show_ui(ui, |ui| {
+                            for st in ClockStyle::ALL {
+                                if ui
+                                    .selectable_label(cfg.clock_style == st, st.label())
+                                    .clicked()
+                                    && cfg.clock_style != st
+                                {
+                                    let mut next = current_clock(self, &cfg);
+                                    next.show = true;
+                                    next.style = st;
+                                    send_clock(self, next);
+                                }
+                            }
+                        });
+                });
                 ui.horizontal(|ui| {
                     ui.label("Position");
                     ComboBox::from_id_salt("clock_position")
@@ -1034,42 +1250,41 @@ impl Studio {
                                     .clicked()
                                     && cfg.clock_position != pos
                                 {
-                                    send_clock(
-                                        self,
-                                        true,
-                                        cfg.clock_24h,
-                                        cfg.clock_show_date,
-                                        pos,
-                                        self.clock_scale,
-                                        self.clock_opacity,
-                                    );
+                                    let mut next = current_clock(self, &cfg);
+                                    next.show = true;
+                                    next.position = pos;
+                                    send_clock(self, next);
                                 }
                             }
                         });
                 });
                 let c24 = cfg.clock_24h;
                 if setting(ui, "24-hour clock format", c24) {
-                    send_clock(
-                        self,
-                        true,
-                        !c24,
-                        cfg.clock_show_date,
-                        cfg.clock_position,
-                        self.clock_scale,
-                        self.clock_opacity,
-                    );
+                    let mut next = current_clock(self, &cfg);
+                    next.show = true;
+                    next.clock_24h = !c24;
+                    send_clock(self, next);
+                }
+                let show_sec = cfg.clock_show_seconds;
+                if setting(ui, "Show seconds", show_sec) {
+                    let mut next = current_clock(self, &cfg);
+                    next.show = true;
+                    next.show_seconds = !show_sec;
+                    send_clock(self, next);
                 }
                 let show_date = cfg.clock_show_date;
                 if setting(ui, "Show date line", show_date) {
-                    send_clock(
-                        self,
-                        true,
-                        cfg.clock_24h,
-                        !show_date,
-                        cfg.clock_position,
-                        self.clock_scale,
-                        self.clock_opacity,
-                    );
+                    let mut next = current_clock(self, &cfg);
+                    next.show = true;
+                    next.show_date = !show_date;
+                    send_clock(self, next);
+                }
+                let tint = cfg.clock_accent_tint;
+                if setting(ui, "Accent color tint", tint) {
+                    let mut next = current_clock(self, &cfg);
+                    next.show = true;
+                    next.accent_tint = !tint;
+                    send_clock(self, next);
                 }
                 let mut clock_changed = false;
                 let sc = ui.add(
@@ -1086,15 +1301,9 @@ impl Studio {
                 );
                 clock_changed |= slider_commit(ui, &op);
                 if clock_changed {
-                    send_clock(
-                        self,
-                        true,
-                        cfg.clock_24h,
-                        cfg.clock_show_date,
-                        cfg.clock_position,
-                        self.clock_scale,
-                        self.clock_opacity,
-                    );
+                    let mut next = current_clock(self, &cfg);
+                    next.show = true;
+                    send_clock(self, next);
                 }
             }
         });
@@ -1109,10 +1318,12 @@ impl Studio {
             changed |= slider_commit(ui, &s);
             let h = ui.add(Slider::new(&mut self.hue_shift, -180.0..=180.0).fixed_decimals(0).suffix("°").text("Hue"));
             changed |= slider_commit(ui, &h);
+            let bl = ui.add(Slider::new(&mut self.blur, 0.0..=20.0).fixed_decimals(1).suffix("px").text("Blur"));
+            changed |= slider_commit(ui, &bl);
             let v = ui.add(Slider::new(&mut self.vignette, 0.0..=1.0).fixed_decimals(2).text("Vignette"));
             changed |= slider_commit(ui, &v);
             ui.label(
-                RichText::new("Live color grading applies to native .kwall packs.")
+                RichText::new("Live grading & blur apply to .kwall packs and Web wallpapers.")
                     .size(11.0)
                     .color(style::muted()),
             );
@@ -1175,6 +1386,274 @@ impl Studio {
                         .fill(ACCENT)
                         .desired_width(ui.available_width() - 8.0),
                 );
+            }
+        });
+    }
+
+    fn performance(&mut self, ui: &mut Ui) {
+        let cfg = self.snapshot.config.clone();
+        let t = &self.snapshot.telemetry;
+        let gpu_label = if !t.gpu_name.is_empty() {
+            t.gpu_name.as_str()
+        } else {
+            self.gpu_vendor_name.as_str()
+        };
+        let hz_str = if t.monitor_hz > 0 {
+            format!("{} Hz", t.monitor_hz)
+        } else {
+            "Auto Hz".into()
+        };
+        let ram_str = t
+            .ram_mb
+            .map_or_else(|| "—".into(), |r| format!("{r:.0} MB RAM"));
+
+        group(ui, "Hardware & live budget", |ui| {
+            ui.label(
+                RichText::new(format!("{gpu_label}  ·  {}  ·  {hz_str}  ·  {ram_str}", self.gpu_backend_name))
+                    .size(13.0)
+                    .color(TEXT),
+            );
+            ui.label(
+                RichText::new("Every performance & memory control is unlocked — pick a preset or customize every knob.")
+                    .color(MUTED),
+            );
+            ui.add_space(6.0);
+            let mut chosen_preset = None;
+            ui.horizontal_wrapped(|ui| {
+                for preset in PerformanceProfile::ALL {
+                    let selected = cfg.performance_profile == preset;
+                    let fill = if selected {
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 46)
+                    } else {
+                        Color32::from_rgb(22, 18, 14)
+                    };
+                    let stroke = if selected {
+                        ACCENT
+                    } else {
+                        style::edge()
+                    };
+                    let resp = egui::Frame::new()
+                        .fill(fill)
+                        .stroke(Stroke::new(if selected { 1.6 } else { 1.0 }, stroke))
+                        .corner_radius(8)
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.set_min_width(142.0);
+                            ui.label(
+                                RichText::new(preset.label())
+                                    .size(13.0)
+                                    .strong()
+                                    .color(if selected { TEXT } else { MUTED }),
+                            );
+                            ui.label(RichText::new(preset.subtitle()).size(10.5).color(MUTED));
+                        })
+                        .response
+                        .interact(Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.clicked() && preset != PerformanceProfile::Custom {
+                        chosen_preset = Some(preset);
+                    }
+                }
+            });
+            if let Some(preset) = chosen_preset {
+                let perf = match preset {
+                    PerformanceProfile::Eco => PerfSettings {
+                        profile: preset,
+                        fps: Fps::TwentyFour,
+                        render_scale: 75,
+                        shader_quality: ShaderQuality::Low,
+                        memory_saver: true,
+                        pause_fullscreen: true,
+                        pause_maximized: true,
+                        pause_battery: true,
+                        gpu_pause_threshold: 75,
+                        process_priority: ProcessPriority::Low,
+                        hardware_decode: true,
+                        ram_cache_limit: RamCacheLimit::Minimal,
+                        full_resolution: false,
+                    },
+                    PerformanceProfile::Balanced => PerfSettings {
+                        profile: preset,
+                        fps: Fps::Thirty,
+                        render_scale: 100,
+                        shader_quality: ShaderQuality::Medium,
+                        memory_saver: true,
+                        pause_fullscreen: true,
+                        pause_maximized: false,
+                        pause_battery: true,
+                        gpu_pause_threshold: 0,
+                        process_priority: ProcessPriority::BelowNormal,
+                        hardware_decode: true,
+                        ram_cache_limit: RamCacheLimit::Standard,
+                        full_resolution: true,
+                    },
+                    _ => PerfSettings {
+                        profile: PerformanceProfile::Ultra,
+                        fps: Fps::Sixty,
+                        render_scale: 100,
+                        shader_quality: ShaderQuality::High,
+                        memory_saver: false,
+                        pause_fullscreen: true,
+                        pause_maximized: false,
+                        pause_battery: false,
+                        gpu_pause_threshold: 0,
+                        process_priority: ProcessPriority::Normal,
+                        hardware_decode: true,
+                        ram_cache_limit: RamCacheLimit::Generous,
+                        full_resolution: true,
+                    },
+                };
+                self.render_scale = perf.render_scale;
+                self.gpu_pause_threshold = perf.gpu_pause_threshold;
+                self.command(Command::SetPerformance(perf));
+            }
+        });
+
+        let current_perf = |this: &Self, c: &kinetikwall_shared::Config| PerfSettings {
+            profile: PerformanceProfile::Custom,
+            fps: c.fps,
+            render_scale: this.render_scale,
+            shader_quality: c.shader_quality,
+            memory_saver: c.memory_saver,
+            pause_fullscreen: c.pause_fullscreen,
+            pause_maximized: c.pause_maximized,
+            pause_battery: c.pause_battery,
+            gpu_pause_threshold: this.gpu_pause_threshold,
+            process_priority: c.process_priority,
+            hardware_decode: c.hardware_decode,
+            ram_cache_limit: c.ram_cache_limit,
+            full_resolution: c.full_resolution,
+        };
+
+        group(ui, "Framerate, resolution & shaders", |ui| {
+            ui.label("FPS Cap");
+            ui.horizontal_wrapped(|ui| {
+                for fps in Fps::ALL {
+                    if ui.selectable_label(cfg.fps == fps, fps.label()).clicked() && cfg.fps != fps
+                    {
+                        let mut p = current_perf(self, &cfg);
+                        p.fps = fps;
+                        self.command(Command::SetPerformance(p));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let rs = ui.add(
+                Slider::new(&mut self.render_scale, 50..=125)
+                    .suffix("%")
+                    .text("Render Scale"),
+            );
+            if slider_commit(ui, &rs) && self.render_scale != cfg.render_scale {
+                let mut p = current_perf(self, &cfg);
+                p.render_scale = self.render_scale;
+                self.command(Command::SetPerformance(p));
+            }
+            ui.horizontal(|ui| {
+                ui.label("Shader Quality");
+                for q in ShaderQuality::ALL {
+                    if ui
+                        .selectable_label(cfg.shader_quality == q, q.label())
+                        .clicked()
+                        && cfg.shader_quality != q
+                    {
+                        let mut p = current_perf(self, &cfg);
+                        p.shader_quality = q;
+                        self.command(Command::SetPerformance(p));
+                    }
+                }
+            });
+            if setting(ui, "Allow full native resolution (disable 720p cap)", cfg.full_resolution) {
+                let mut p = current_perf(self, &cfg);
+                p.full_resolution = !cfg.full_resolution;
+                self.command(Command::SetPerformance(p));
+            }
+        });
+
+        group(ui, "Memory & smart pausing", |ui| {
+            if setting(ui, "Memory Saver Mode (trim RAM & lower WebView footprint)", cfg.memory_saver)
+            {
+                let mut p = current_perf(self, &cfg);
+                p.memory_saver = !cfg.memory_saver;
+                self.command(Command::SetPerformance(p));
+            }
+            if setting(ui, "Pause for fullscreen apps & games", cfg.pause_fullscreen) {
+                let mut p = current_perf(self, &cfg);
+                p.pause_fullscreen = !cfg.pause_fullscreen;
+                self.command(Command::SetPerformance(p));
+            }
+            if setting(ui, "Pause when any window is maximized", cfg.pause_maximized) {
+                let mut p = current_perf(self, &cfg);
+                p.pause_maximized = !cfg.pause_maximized;
+                self.command(Command::SetPerformance(p));
+            }
+            if setting(ui, "Pause on battery saver", cfg.pause_battery) {
+                let mut p = current_perf(self, &cfg);
+                p.pause_battery = !cfg.pause_battery;
+                self.command(Command::SetPerformance(p));
+            }
+            let gt = ui.add(
+                Slider::new(&mut self.gpu_pause_threshold, 0..=95)
+                    .suffix("%")
+                    .text("GPU Auto-Pause (0 = Off)"),
+            );
+            if slider_commit(ui, &gt) && self.gpu_pause_threshold != cfg.gpu_pause_threshold {
+                let mut p = current_perf(self, &cfg);
+                p.gpu_pause_threshold =
+                    if self.gpu_pause_threshold > 0 && self.gpu_pause_threshold < 50 {
+                        50
+                    } else {
+                        self.gpu_pause_threshold
+                    };
+                self.gpu_pause_threshold = p.gpu_pause_threshold;
+                self.command(Command::SetPerformance(p));
+            }
+            ui.horizontal(|ui| {
+                ui.label("Process Priority");
+                ComboBox::from_id_salt("proc_prio")
+                    .selected_text(cfg.process_priority.label())
+                    .show_ui(ui, |ui| {
+                        for pr in ProcessPriority::ALL {
+                            if ui
+                                .selectable_label(cfg.process_priority == pr, pr.label())
+                                .clicked()
+                                && cfg.process_priority != pr
+                            {
+                                let mut p = current_perf(self, &cfg);
+                                p.process_priority = pr;
+                                self.command(Command::SetPerformance(p));
+                            }
+                        }
+                    });
+            });
+            ui.horizontal(|ui| {
+                ui.label("RAM Cache Limit");
+                ComboBox::from_id_salt("ram_cache")
+                    .selected_text(cfg.ram_cache_limit.label())
+                    .show_ui(ui, |ui| {
+                        for lim in RamCacheLimit::ALL {
+                            if ui
+                                .selectable_label(cfg.ram_cache_limit == lim, lim.label())
+                                .clicked()
+                                && cfg.ram_cache_limit != lim
+                            {
+                                let mut p = current_perf(self, &cfg);
+                                p.ram_cache_limit = lim;
+                                self.command(Command::SetPerformance(p));
+                            }
+                        }
+                    });
+            });
+            if setting(ui, "Prefer hardware video decode (DXVA/D3D11VA)", cfg.hardware_decode) {
+                let mut p = current_perf(self, &cfg);
+                p.hardware_decode = !cfg.hardware_decode;
+                self.command(Command::SetPerformance(p));
+            }
+            ui.add_space(6.0);
+            if ui.button("Optimize RAM Now").clicked() {
+                if let Some(live) = &mut self.live {
+                    live.drop_cache();
+                }
+                self.command(Command::TrimMemoryNow);
             }
         });
     }
@@ -1475,6 +1954,14 @@ impl Studio {
                 RichText::new("Hold playback while a game or video owns the whole screen.")
                     .color(MUTED),
             );
+            let clean_web = self.snapshot.config.clean_web_mode;
+            if setting(
+                ui,
+                "Clean desktop mode (strip webpage hints & duplicate clocks)",
+                clean_web,
+            ) {
+                self.command(Command::SetCleanWebMode(!clean_web));
+            }
             let battery = self.snapshot.config.pause_battery;
             if setting(ui, "Pause on battery", battery) {
                 self.command(Command::SetBatteryPause(!battery));
@@ -1513,6 +2000,7 @@ impl Studio {
         let heading = match dialog {
             Dialog::Rename { .. } => "Rename wallpaper",
             Dialog::Remove { .. } => "Remove wallpaper",
+            Dialog::AddUrl { .. } => "Add interactive web URL",
         };
         let mut keep = true;
         let mut confirmed = None;
@@ -1541,6 +2029,24 @@ impl Studio {
                         ui.label(format!("Remove {title} from your library?"));
                         if ui.button("Remove wallpaper").clicked() {
                             confirmed = Some(Command::Remove(id.clone()));
+                        }
+                    }
+                    Dialog::AddUrl { url } => {
+                        ui.label("Paste a frameless https:// interactive wallpaper URL:");
+                        let field = ui.add(
+                            TextEdit::singleline(url)
+                                .hint_text("https://example.com/wallpaper")
+                                .desired_width(320.0),
+                        );
+                        let valid = url.trim().starts_with("https://") && url.trim().len() > 10;
+                        if ui
+                            .add_enabled(valid, Button::new("Add Web Wallpaper"))
+                            .clicked()
+                            || (field.lost_focus()
+                                && ui.input(|i| i.key_pressed(Key::Enter))
+                                && valid)
+                        {
+                            confirmed = Some(Command::ImportUrl(url.trim().to_string()));
                         }
                     }
                 }

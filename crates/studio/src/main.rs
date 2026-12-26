@@ -511,16 +511,18 @@ enum Page {
     Shaders,
     Audio,
     Displays,
+    Performance,
     Settings,
 }
 
 impl Page {
-    const ITEMS: [(Self, &'static str, &'static str); 5] = [
+    const ITEMS: [(Self, &'static str, &'static str); 6] = [
         (Self::Library, "Library", "library"),
         (Self::Discover, "Kinetik Store", "search"),
         (Self::Shaders, "HLSL Shaders", "shaders"),
         (Self::Audio, "Audio Reactive", "audio"),
         (Self::Displays, "Displays", "displays"),
+        (Self::Performance, "Performance", "bolt"),
     ];
 
     fn title(self) -> &'static str {
@@ -540,12 +542,14 @@ enum Filter {
     Videos,
     Shaders,
     Packs,
+    Web,
     Favorites,
 }
 
 enum Dialog {
     Rename { id: String, title: String },
     Remove { id: String, title: String },
+    AddUrl { url: String },
 }
 
 #[allow(dead_code)]
@@ -645,6 +649,8 @@ struct Studio {
     vignette: f32,
     clock_scale: f32,
     clock_opacity: f32,
+    render_scale: u8,
+    gpu_pause_threshold: u8,
     focus_search: bool,
     transparent: bool,
 }
@@ -712,6 +718,8 @@ impl Studio {
             vignette: config.vignette,
             clock_scale: config.clock_scale,
             clock_opacity: config.clock_opacity,
+            render_scale: config.render_scale,
+            gpu_pause_threshold: config.gpu_pause_threshold,
             focus_search: false,
             snapshot: Snapshot {
                 config,
@@ -916,7 +924,13 @@ impl Studio {
             ));
             return;
         }
-        if matches!(command, Command::Import(_) | Command::ImportKwallFolder(_)) {
+        if matches!(
+            command,
+            Command::Import(_)
+                | Command::ImportKwallFolder(_)
+                | Command::ImportWebFolder(_)
+                | Command::ImportUrl(_)
+        ) {
             self.importing = true;
         }
         if self.requests.send(command).is_err() {
@@ -935,7 +949,9 @@ impl Studio {
         } else {
             picker.add_filter(
                 "All Wallpapers",
-                &["mp4", "webm", "mkv", "wgsl", "hlsl", "kwall", "json"],
+                &[
+                    "mp4", "webm", "mkv", "wgsl", "hlsl", "kwall", "json", "html", "htm", "zip",
+                ],
             )
         };
         if let Some(paths) = picker.pick_files() {
@@ -960,6 +976,25 @@ impl Studio {
         {
             self.command(Command::ImportKwallFolder(folder));
         }
+    }
+
+    fn pick_web_folder(&mut self) {
+        if self.importing {
+            return;
+        }
+        if let Some(folder) = rfd::FileDialog::new()
+            .set_title("Select HTML/JS interactive wallpaper folder")
+            .pick_folder()
+            && !folder.as_os_str().is_empty()
+        {
+            self.command(Command::ImportWebFolder(folder));
+        }
+    }
+
+    fn open_url_dialog(&mut self) {
+        self.dialog = Some(Dialog::AddUrl {
+            url: "https://".into(),
+        });
     }
 
     fn select_or_apply(&mut self, id: String, apply: bool) {
@@ -1026,6 +1061,8 @@ impl Studio {
                         self.vignette = config.vignette;
                         self.clock_scale = config.clock_scale;
                         self.clock_opacity = config.clock_opacity;
+                        self.render_scale = config.render_scale;
+                        self.gpu_pause_threshold = config.gpu_pause_threshold;
                     }
                     self.connected = true;
                     self.connection_error = None;
@@ -1125,6 +1162,8 @@ impl Studio {
                 Rect::from_center_size(r.center(), Vec2::splat(30.0)),
                 if item.kind.native_pack() {
                     "displays"
+                } else if item.kind.web() {
+                    "bolt"
                 } else if item.kind.shader() {
                     "shaders"
                 } else {
@@ -1202,6 +1241,16 @@ impl Studio {
                 "Paused · Fullscreen",
                 Color32::from_rgba_unmultiplied(180, 83, 9, 210),
                 Color32::from_rgb(254, 243, 199),
+            )),
+            "Paused for maximized window" => Some((
+                "Paused · Maximized",
+                Color32::from_rgba_unmultiplied(180, 83, 9, 210),
+                Color32::from_rgb(254, 243, 199),
+            )),
+            "Paused (GPU threshold)" => Some((
+                "Paused · GPU Limit",
+                Color32::from_rgba_unmultiplied(194, 65, 12, 215),
+                Color32::from_rgb(255, 237, 213),
             )),
             "Paused on battery" => Some((
                 "Paused · Battery",
@@ -1291,7 +1340,15 @@ impl eframe::App for Studio {
     }
 
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        if ctx.input(|i| i.pointer.hover_pos().is_none() || i.viewport().minimized == Some(true))
+        if ctx.input(|i| i.viewport().minimized == Some(true) || !i.focused)
+            && let Some(live) = &mut self.live
+        {
+            if self.snapshot.config.memory_saver {
+                live.drop_cache();
+            } else {
+                live.clear();
+            }
+        } else if ctx.input(|i| i.pointer.hover_pos().is_none())
             && let Some(live) = &mut self.live
         {
             live.clear();
@@ -1438,7 +1495,26 @@ impl eframe::App for Studio {
                 self.command(Command::Import(files));
             }
             for folder in folders.into_iter().take(5) {
-                self.command(Command::ImportKwallFolder(folder));
+                let is_kwall =
+                    folder.join("data.js").is_file() || folder.join("kwall.json").is_file();
+                let is_web = folder.join("index.html").is_file()
+                    || fs::read_dir(&folder).is_ok_and(|entries| {
+                        entries.flatten().any(|e| {
+                            e.path()
+                                .extension()
+                                .and_then(|x| x.to_str())
+                                .is_some_and(|x| {
+                                    x.eq_ignore_ascii_case("html") || x.eq_ignore_ascii_case("htm")
+                                })
+                        })
+                    });
+                if is_kwall {
+                    self.command(Command::ImportKwallFolder(folder));
+                } else if is_web {
+                    self.command(Command::ImportWebFolder(folder));
+                } else {
+                    self.command(Command::ImportKwallFolder(folder));
+                }
             }
         }
     }
@@ -1614,7 +1690,13 @@ fn connection(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        let importing = matches!(command, Command::Import(_) | Command::ImportKwallFolder(_));
+        let importing = matches!(
+            command,
+            Command::Import(_)
+                | Command::ImportKwallFolder(_)
+                | Command::ImportWebFolder(_)
+                | Command::ImportUrl(_)
+        );
         let mut reply = send(&command);
         // Restart the daemon whenever it is unreachable, not just once, so a
         // crashed wallpaper engine comes back on its own. Cooldown prevents

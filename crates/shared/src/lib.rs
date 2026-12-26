@@ -136,18 +136,195 @@ impl HotkeyPreset {
 pub enum Fps {
     #[default]
     Auto,
+    Fifteen,
+    TwentyFour,
     Thirty,
+    FortyFive,
     Sixty,
+    OneTwenty,
+    Monitor,
 }
 
 impl Fps {
-    pub const ALL: [Self; 3] = [Self::Auto, Self::Thirty, Self::Sixty];
+    pub const ALL: [Self; 8] = [
+        Self::Auto,
+        Self::Fifteen,
+        Self::TwentyFour,
+        Self::Thirty,
+        Self::FortyFive,
+        Self::Sixty,
+        Self::OneTwenty,
+        Self::Monitor,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Auto => "Auto",
-            Self::Thirty => "30 FPS",
-            Self::Sixty => "60 FPS",
+            Self::Fifteen => "15",
+            Self::TwentyFour => "24",
+            Self::Thirty => "30",
+            Self::FortyFive => "45",
+            Self::Sixty => "60",
+            Self::OneTwenty => "120",
+            Self::Monitor => "Max Hz",
+        }
+    }
+
+    pub fn target(self, default_fps: f64, monitor_hz: f64) -> f64 {
+        match self {
+            Self::Auto => default_fps,
+            Self::Fifteen => 15.0,
+            Self::TwentyFour => 24.0,
+            Self::Thirty => 30.0,
+            Self::FortyFive => 45.0,
+            Self::Sixty => 60.0,
+            Self::OneTwenty => 120.0,
+            Self::Monitor => monitor_hz.clamp(30.0, 240.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum PerformanceProfile {
+    Eco,
+    #[default]
+    Balanced,
+    Ultra,
+    Custom,
+}
+
+impl PerformanceProfile {
+    pub const ALL: [Self; 4] = [Self::Eco, Self::Balanced, Self::Ultra, Self::Custom];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Eco => "Eco / Memory Saver",
+            Self::Balanced => "Balanced",
+            Self::Ultra => "Ultra",
+            Self::Custom => "Custom",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Self::Eco => "Lowest RAM & GPU · 20/15 FPS · 75% scale · Auto-trim",
+            Self::Balanced => "Tuned for Intel UHD 730 · Native 1080p · 30 FPS",
+            Self::Ultra => "Full 60 FPS · High shader detail · Native 100%",
+            Self::Custom => "Full manual control over every knob",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ShaderQuality {
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+
+impl ShaderQuality {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+        }
+    }
+
+    pub fn factor(self) -> f32 {
+        match self {
+            Self::Low => 0.5,
+            Self::Medium => 1.0,
+            Self::High => 1.5,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ProcessPriority {
+    Low,
+    #[default]
+    BelowNormal,
+    Normal,
+}
+
+impl ProcessPriority {
+    pub const ALL: [Self; 3] = [Self::Low, Self::BelowNormal, Self::Normal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "Idle / Low",
+            Self::BelowNormal => "Below Normal",
+            Self::Normal => "Normal",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum RamCacheLimit {
+    Minimal,
+    #[default]
+    Standard,
+    Generous,
+}
+
+impl RamCacheLimit {
+    pub const ALL: [Self; 3] = [Self::Minimal, Self::Standard, Self::Generous];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Minimal => "Minimal (~25 MB)",
+            Self::Standard => "Standard (~64 MB)",
+            Self::Generous => "Generous (~160 MB)",
+        }
+    }
+
+    pub fn preview_cache_slots(self) -> usize {
+        match self {
+            Self::Minimal => 4,
+            Self::Standard => 12,
+            Self::Generous => 32,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ClockLayer {
+    #[default]
+    Desktop,
+    AlwaysOnTop,
+}
+
+impl ClockLayer {
+    pub const ALL: [Self; 2] = [Self::Desktop, Self::AlwaysOnTop];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Desktop => "Desktop (Behind apps)",
+            Self::AlwaysOnTop => "Always on top",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ClockStyle {
+    #[default]
+    GlassPill,
+    Minimal,
+    Editorial,
+}
+
+impl ClockStyle {
+    pub const ALL: [Self; 3] = [Self::GlassPill, Self::Minimal, Self::Editorial];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::GlassPill => "Glass Pill",
+            Self::Minimal => "Minimal",
+            Self::Editorial => "Editorial",
         }
     }
 }
@@ -257,6 +434,9 @@ pub enum Kind {
     Webm,
     Mkv,
     Kwall,
+    Html,
+    Zip,
+    Url,
 }
 
 impl Kind {
@@ -275,7 +455,9 @@ impl Kind {
                 "webm" => Self::Webm,
                 "mkv" => Self::Mkv,
                 "kwall" | "json" => Self::Kwall,
-                _ => bail!("Choose an MP4, WebM, MKV, WGSL, HLSL, or .kwall pack file."),
+                "html" | "htm" => Self::Html,
+                "zip" => Self::Zip,
+                _ => bail!("Choose an MP4, WebM, MKV, WGSL, HLSL, HTML, ZIP, or .kwall pack file."),
             },
         )
     }
@@ -292,6 +474,10 @@ impl Kind {
         matches!(self, Self::Kwall)
     }
 
+    pub fn web(self) -> bool {
+        matches!(self, Self::Html | Self::Zip | Self::Url)
+    }
+
     pub fn builtin(self) -> bool {
         matches!(self, Self::Builtin)
     }
@@ -305,6 +491,9 @@ impl Kind {
             Self::Webm => "WebM",
             Self::Mkv => "MKV",
             Self::Kwall => "Native Pack",
+            Self::Html => "HTML",
+            Self::Zip => "Web Pack",
+            Self::Url => "Web URL",
         }
     }
 }
@@ -427,6 +616,48 @@ pub struct Config {
     /// Shuffle playlist order during automatic rotation.
     #[serde(default)]
     pub shuffle: bool,
+    /// Layer ordering for the native digital clock overlay.
+    #[serde(default)]
+    pub clock_layer: ClockLayer,
+    /// Visual style of the native digital clock overlay.
+    #[serde(default)]
+    pub clock_style: ClockStyle,
+    /// Show live seconds on the native digital clock overlay.
+    #[serde(default)]
+    pub clock_show_seconds: bool,
+    /// Tint clock separators/borders with the active Studio accent color.
+    #[serde(default = "default_true")]
+    pub clock_accent_tint: bool,
+    /// Overall performance & memory profile (Eco, Balanced, Ultra, Custom).
+    #[serde(default)]
+    pub performance_profile: PerformanceProfile,
+    /// Internal render scale percentage (50..=125; 100 = crisp native monitor resolution).
+    #[serde(default = "default_render_scale")]
+    pub render_scale: u8,
+    /// Shader detail quality multiplier passed to live HLSL/WGSL shaders.
+    #[serde(default)]
+    pub shader_quality: ShaderQuality,
+    /// Aggressively trim working-set RAM and drop idle caches when paused or minimized.
+    #[serde(default = "default_true")]
+    pub memory_saver: bool,
+    /// Automatically pause wallpaper rendering while any normal window is maximized.
+    #[serde(default)]
+    pub pause_maximized: bool,
+    /// Optional total 3D GPU load threshold (0 = off, 50..=95%) that pauses playback.
+    #[serde(default)]
+    pub gpu_pause_threshold: u8,
+    /// Daemon process scheduling priority.
+    #[serde(default)]
+    pub process_priority: ProcessPriority,
+    /// Prefer hardware accelerated video decoding (DXVA2/D3D11VA).
+    #[serde(default = "default_true")]
+    pub hardware_decode: bool,
+    /// RAM budget tier for preview textures & shader caches.
+    #[serde(default)]
+    pub ram_cache_limit: RamCacheLimit,
+    /// Automatically strip scrollbars, hints, gears, and duplicate clocks inside WebView2 wallpapers.
+    #[serde(default = "default_true")]
+    pub clean_web_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -439,6 +670,10 @@ fn default_one() -> f32 {
 
 fn default_clock_opacity() -> f32 {
     0.92
+}
+
+fn default_render_scale() -> u8 {
+    100
 }
 
 impl Default for Config {
@@ -483,6 +718,20 @@ impl Default for Config {
             kwall_mood: KwallMood::Emerald,
             mouse_interactive: true,
             shuffle: false,
+            clock_layer: ClockLayer::Desktop,
+            clock_style: ClockStyle::GlassPill,
+            clock_show_seconds: false,
+            clock_accent_tint: true,
+            performance_profile: PerformanceProfile::Balanced,
+            render_scale: 100,
+            shader_quality: ShaderQuality::Medium,
+            memory_saver: true,
+            pause_maximized: false,
+            gpu_pause_threshold: 0,
+            process_priority: ProcessPriority::BelowNormal,
+            hardware_decode: true,
+            ram_cache_limit: RamCacheLimit::Standard,
+            clean_web_mode: true,
         }
     }
 }
@@ -619,6 +868,20 @@ impl Config {
         clamp_field(&mut self.vignette, 0.0, 0.0, 1.0, &mut changed);
         clamp_field(&mut self.clock_scale, 1.0, 0.5, 2.0, &mut changed);
         clamp_field(&mut self.clock_opacity, 0.92, 0.2, 1.0, &mut changed);
+        let clean_scale = self.render_scale.clamp(50, 125);
+        if clean_scale != self.render_scale {
+            self.render_scale = clean_scale;
+            changed = true;
+        }
+        let clean_gpu_thr = if self.gpu_pause_threshold == 0 {
+            0
+        } else {
+            self.gpu_pause_threshold.clamp(50, 95)
+        };
+        if clean_gpu_thr != self.gpu_pause_threshold {
+            self.gpu_pause_threshold = clean_gpu_thr;
+            changed = true;
+        }
         let before_lib = self.library.len();
         self.library.retain_mut(|item| {
             if !validate_safe_id(&item.id) {
@@ -644,13 +907,22 @@ impl Config {
                     item.path = None;
                     changed = true;
                 }
+            } else if item.kind == Kind::Url {
+                if !item
+                    .url
+                    .as_deref()
+                    .is_some_and(|u| u.starts_with("https://") && u.len() <= 2048)
+                {
+                    return false;
+                }
             } else {
                 let Some(path) = item.path.as_deref() else {
                     return false;
                 };
-                if !is_safe_syntactic_local_path(path)
-                    || Kind::from_path(path).ok() != Some(item.kind)
-                {
+                let path_kind = Kind::from_path(path).ok();
+                let valid_kind = path_kind == Some(item.kind)
+                    || (item.kind == Kind::Zip && path_kind == Some(Kind::Html));
+                if !is_safe_syntactic_local_path(path) || !valid_kind {
                     return false;
                 }
             }
@@ -1221,7 +1493,7 @@ pub fn validate_thumbnail_path(path: &Path) -> Option<PathBuf> {
     let thumb_dir = config_dir().ok()?.join("thumbnails");
     let file_name = path.file_name()?;
     let ext = path.extension().and_then(|e| e.to_str())?;
-    if !ext.eq_ignore_ascii_case("png") {
+    if !matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg") {
         return None;
     }
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -1271,6 +1543,10 @@ pub struct Telemetry {
     pub audio: [f32; 4],
     pub status: String,
     pub error: Option<String>,
+    #[serde(default)]
+    pub gpu_name: String,
+    #[serde(default)]
+    pub monitor_hz: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1317,12 +1593,45 @@ pub struct Snapshot {
     pub catalog_downloads: Vec<CatalogDownloadEntry>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ClockSettings {
+    pub show: bool,
+    pub clock_24h: bool,
+    pub show_date: bool,
+    pub show_seconds: bool,
+    pub position: ClockPosition,
+    pub layer: ClockLayer,
+    pub style: ClockStyle,
+    pub accent_tint: bool,
+    pub scale: f32,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct PerfSettings {
+    pub profile: PerformanceProfile,
+    pub fps: Fps,
+    pub render_scale: u8,
+    pub shader_quality: ShaderQuality,
+    pub memory_saver: bool,
+    pub pause_fullscreen: bool,
+    pub pause_maximized: bool,
+    pub pause_battery: bool,
+    pub gpu_pause_threshold: u8,
+    pub process_priority: ProcessPriority,
+    pub hardware_decode: bool,
+    pub ram_cache_limit: RamCacheLimit,
+    pub full_resolution: bool,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub enum Command {
     Status,
     Apply { id: String, display: String },
     Import(Vec<PathBuf>),
     ImportKwallFolder(PathBuf),
+    ImportWebFolder(PathBuf),
+    ImportUrl(String),
     DownloadCatalog(catalog::CatalogItem),
     DismissCatalogError(String),
     Rename { id: String, title: String },
@@ -1348,15 +1657,11 @@ pub enum Command {
     SetShuffle(bool),
     SetFullResolution(bool),
     SetMouseInteractive(bool),
+    SetCleanWebMode(bool),
     SetKwallMood(KwallMood),
-    SetClock {
-        show: bool,
-        clock_24h: bool,
-        show_date: bool,
-        position: ClockPosition,
-        scale: f32,
-        opacity: f32,
-    },
+    SetClock(ClockSettings),
+    SetPerformance(PerfSettings),
+    TrimMemoryNow,
     SetVisuals {
         brightness: f32,
         contrast: f32,

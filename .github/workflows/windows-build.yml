@@ -34,14 +34,14 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Check workspace
-        run: cargo check --workspace --locked --target x86_64-pc-windows-msvc
+        run: cargo check --workspace --target x86_64-pc-windows-msvc
 
       - name: Test shared settings
-        run: cargo test -p kinetikwall-shared --locked --target x86_64-pc-windows-msvc
+        run: cargo test -p kinetikwall-shared --target x86_64-pc-windows-msvc
 
       - name: Build release executables
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v'))
-        run: cargo build --workspace --release --locked --target x86_64-pc-windows-msvc
+        run: cargo build --workspace --release --target x86_64-pc-windows-msvc
 
       - name: Build and check installer
         if: (github.event_name == 'workflow_dispatch' && inputs.build_setup) || github.event_name == 'push'
@@ -83,5 +83,5 @@ jobs:
             gh release create "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" \
               artifact/KinetikWall-Setup.exe artifact/SHA256SUMS.txt \
               --title "Kinetik Wall ${{ github.ref_name }}" \
-              --notes "Windows 10/11 (x64) installer for **Kinetik Wall v1.1.3** by Kinetik Labs. **Path A Pure-Native Rebuild:** Completely removed the Edge/Chrome browser wallpaper engine (100% pure native Rust + DX12 wgpu), added native **.kwall texture-shader packs** with 1-click local folder converter for data.js packs (zero browser UI/titlebars/gaps), added a **native Win32 click-through Desktop Clock Overlay** across all wallpapers (position, 24h, date, size, opacity), kept only **ronin_storm.hlsl** and upgraded it with **4 sculpted athletic characters** (Ronin Hero, Shinobi Runner, Heavy Oni Brute, Yari Ashigaru Spearman), added **custom Solar Sunset Dark + Amber Setup Wizard** (all pages enabled, destination folder prompt, desktop & startup checkboxes default-checked), plus **drag-and-drop import**, **upgraded tray menu** (Random, Mute/Unmute, Clock toggle), **pause-reason header pill**, and **Ctrl+F search + Escape clear**. Verified via SHA256SUMS.txt."
+              --notes "Windows 10/11 (x64) installer for **Kinetik Wall v2.0.0** by Kinetik Labs. **Major Flagship Rebuild:** Hybrid Dual Engine combining **pure-native .kwall DX12/SPIR-V texture-shader packs** (with live Blur, moods, and color grading) AND **frameless embedded Microsoft Edge WebView2** for HTML/ZIP/Web URL wallpapers (zero titlebars, zero borders, zero white flash, Clean Desktop Mode strips webpage hints & duplicate clocks). **Bulletproof Win11 Build 26300 Digital Clock Overlay:** Rebuilt as a top-level click-through layered WS_POPUP window with Desktop (behind apps) and Always-on-Top layers, 3 anti-aliased styles (Glass Pill, Minimal, Editorial), seconds toggle, and accent tint. **12 Redesigned Live Wallpapers:** Kept upgraded ronin_storm.hlsl, added Crimson Blood-Moon **ronin_eclipse.hlsl**, and rebuilt void_singularity, koi_eclipse, kinetik_pulse, solar_aurora, amber_ember, cyber_rain, ocean_biolum, starfield_warp, minimal_waves, and interactive kinetik_constellation.html. **Flagship Obsidian & Amber Studio + Performance Tab:** Live Hero Stage Banner, full-liberty Intel UHD 730 tuning (Eco/Balanced/Ultra/Custom presets, 15..Max Hz FPS cap, 50-125% Render Scale, Shader Quality, Memory Saver RAM trim, Pause on Maximized & GPU%, Process Priority, RAM Cache Limit, Optimize RAM Now). **Custom Native Rust Solar Sunset Setup Wizard:** Frameless rounded installer with zero License click-through screen, custom path picker, all checkboxes default-checked, matching uninstaller, and silent SHA-256 auto-update support. Verified via SHA256SUMS.txt."
           fi

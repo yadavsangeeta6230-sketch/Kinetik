@@ -60,8 +60,12 @@ pub struct Governor {
     stressed_streak: u8,
     /// True while a fullscreen app is holding the wallpaper.
     pub fullscreen: bool,
+    /// True while a maximized app window is holding the wallpaper.
+    pub maximized: bool,
     /// True while battery state is holding the wallpaper.
     pub battery: bool,
+    /// True while total 3D GPU load exceeded the user threshold.
+    pub gpu_capped: bool,
 }
 
 impl Default for Governor {
@@ -79,7 +83,9 @@ impl Governor {
             resume_grace_until: None,
             stressed_streak: 0,
             fullscreen: false,
+            maximized: false,
             battery: false,
+            gpu_capped: false,
         }
     }
 
@@ -143,18 +149,31 @@ impl Governor {
         }
     }
 
-    /// Update and report the hold state (fullscreen app / battery saver).
-    pub fn should_hold(&mut self, pause_fullscreen: bool, pause_battery: bool) -> bool {
+    /// Update and report the hold state (fullscreen / maximized / battery / GPU threshold).
+    pub fn should_hold_ext(
+        &mut self,
+        pause_fullscreen: bool,
+        pause_maximized: bool,
+        pause_battery: bool,
+        gpu_threshold: u8,
+        gpu_load: Option<f64>,
+    ) -> bool {
         let needs_poll = self
             .last_hold_check
             .is_none_or(|at| at.elapsed() >= HOLD_POLL_INTERVAL)
             || (!pause_fullscreen && self.fullscreen)
-            || (!pause_battery && self.battery);
+            || (!pause_maximized && self.maximized)
+            || (!pause_battery && self.battery)
+            || (gpu_threshold == 0 && self.gpu_capped);
         if needs_poll {
             let prev_fs = self.fullscreen;
+            let prev_max = self.maximized;
             let prev_bat = self.battery;
             self.fullscreen = pause_fullscreen && fullscreen_app_running();
+            self.maximized = pause_maximized && maximized_app_running();
             self.battery = pause_battery && battery_saver_on();
+            self.gpu_capped =
+                gpu_threshold >= 50 && gpu_load.is_some_and(|g| g >= f64::from(gpu_threshold));
             if self.fullscreen != prev_fs {
                 kinetikwall_shared::append_log(
                     "daemon.log",
@@ -163,6 +182,17 @@ impl Governor {
                         "Wallpaper paused: fullscreen app detected"
                     } else {
                         "Wallpaper resumed: fullscreen app exited"
+                    },
+                );
+            }
+            if self.maximized != prev_max {
+                kinetikwall_shared::append_log(
+                    "daemon.log",
+                    "INFO",
+                    if self.maximized {
+                        "Wallpaper paused: maximized window detected"
+                    } else {
+                        "Wallpaper resumed: maximized window closed"
                     },
                 );
             }
@@ -179,7 +209,59 @@ impl Governor {
             }
             self.last_hold_check = Some(Instant::now());
         }
-        self.fullscreen || self.battery
+        self.fullscreen || self.maximized || self.battery || self.gpu_capped
+    }
+
+    #[allow(dead_code)]
+    pub fn should_hold(&mut self, pause_fullscreen: bool, pause_battery: bool) -> bool {
+        self.should_hold_ext(pause_fullscreen, false, pause_battery, 0, None)
+    }
+}
+
+fn maximized_app_running() -> bool {
+    // SAFETY: Read-only Win32 foreground window state & class queries.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
+            return false;
+        }
+        if !IsZoomed(fg).as_bool() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let len = GetClassNameW(fg, &mut buf) as usize;
+        if len > 0 {
+            let class = String::from_utf16_lossy(&buf[..len]);
+            if matches!(
+                class.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+pub fn primary_monitor_hz() -> u32 {
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+    let mut dm = DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    // SAFETY: Reads current primary monitor refresh rate cleanly.
+    if unsafe { EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut dm) }.as_bool()
+        && dm.dmDisplayFrequency >= 24
+        && dm.dmDisplayFrequency <= 480
+    {
+        dm.dmDisplayFrequency
+    } else {
+        60
     }
 }
 

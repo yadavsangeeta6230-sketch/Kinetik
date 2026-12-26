@@ -89,6 +89,11 @@ impl Preview {
         self.started = false;
     }
 
+    pub fn drop_cache(&mut self) {
+        self.clear();
+        self.pipeline_cache.clear();
+    }
+
     pub fn finish_frame(&mut self) {
         if !self.hovered && !self.selected.is_empty() {
             self.clear();
@@ -96,9 +101,9 @@ impl Preview {
         self.hovered = false;
     }
 
-    fn insert_cached(&mut self, id: String, key: CacheKey, pipeline: Arc<Pipeline>) {
-        if self.pipeline_cache.len() >= MAX_PIPELINE_CACHE && !self.pipeline_cache.contains_key(&id)
-        {
+    fn insert_cached(&mut self, id: String, key: CacheKey, pipeline: Arc<Pipeline>, max_slots: usize) {
+        let cap = max_slots.clamp(2, MAX_PIPELINE_CACHE * 2);
+        while self.pipeline_cache.len() >= cap && !self.pipeline_cache.contains_key(&id) {
             if let Some(oldest_id) = self
                 .pipeline_cache
                 .iter()
@@ -106,6 +111,8 @@ impl Preview {
                 .map(|(k, _)| k.clone())
             {
                 self.pipeline_cache.remove(&oldest_id);
+            } else {
+                break;
             }
         }
         self.pipeline_cache
@@ -130,7 +137,7 @@ impl Preview {
         if let Some(video) = &self.video {
             video.set_paused(!focused);
         }
-        if item.kind.native_pack() {
+        if item.kind.native_pack() || item.kind.web() {
             return false;
         }
         if !focused {
@@ -210,7 +217,12 @@ impl Preview {
                 if id == self.selected {
                     self.pipeline = Some(pipeline.clone());
                 }
-                self.insert_cached(id, key, pipeline);
+                self.insert_cached(
+                    id,
+                    key,
+                    pipeline,
+                    snapshot.config.ram_cache_limit.preview_cache_slots(),
+                );
             }
         }
         if item.kind.video() {

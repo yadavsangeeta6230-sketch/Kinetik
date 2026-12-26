@@ -292,6 +292,7 @@ cbuffer KinetikKwall : register(b1, space0) {
     float4 mood_light; // xyz = mood light rgb, w = mood hue shift (rad)
     float4 grading;    // x = brightness, y = contrast, z = saturation, w = vignette
     float4 extra;      // x = img_w, y = img_h, z = hue_shift_deg, w = click_pulse
+    float4 effects;    // x = blur_px (0..20), y = quality (0.5/1.0/1.5), z = unused, w = unused
 };
 
 Texture2D<float4> tPhoto : register(t0, space1);
@@ -376,6 +377,19 @@ float4 fs_main(Varyings input) : SV_Target {
     float2 q = quv * img;
 
     float3 col = samplePhoto(quv);
+    if (effects.x > 0.15) {
+        float2 bOff = (effects.x * 1.4) / img;
+        float3 bSum = col * 2.0;
+        bSum += samplePhoto(quv + float2(bOff.x, 0.0));
+        bSum += samplePhoto(quv - float2(bOff.x, 0.0));
+        bSum += samplePhoto(quv + float2(0.0, bOff.y));
+        bSum += samplePhoto(quv - float2(0.0, bOff.y));
+        bSum += samplePhoto(quv + bOff * 0.72);
+        bSum += samplePhoto(quv - bOff * 0.72);
+        bSum += samplePhoto(quv + float2(bOff.x, -bOff.y) * 0.72);
+        bSum += samplePhoto(quv + float2(-bOff.x, bOff.y) * 0.72);
+        col = bSum * 0.1;
+    }
     float4 B = sampleAux(quv);
 
     // Diagonal pulsing energy streaks (aux.r).

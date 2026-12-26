@@ -194,18 +194,18 @@ pub fn background(p: &Painter, r: Rect, nav: Rect, inspector: Rect, header: Rect
             return Color32::from_rgba_unmultiplied(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, 242);
         }
         let blobs = [
-            (0.14, 0.56, 18.0, [ar as f32 * 0.18, ag as f32 * 0.14, ab as f32 * 0.09]),
-            (0.80, 0.14, 22.0, [ar as f32 * 0.14, ag as f32 * 0.10, ab as f32 * 0.06]),
-            (0.82, 0.94, 16.0, [30.0, 18.0, 8.0]),
+            (0.10, 0.52, 16.0, [ar as f32 * 0.20, ag as f32 * 0.14, ab as f32 * 0.08]),
+            (0.84, 0.12, 20.0, [ar as f32 * 0.16, ag as f32 * 0.10, ab as f32 * 0.05]),
+            (0.55, 0.96, 15.0, [34.0, 20.0, 9.0]),
         ];
-        let mut rgb = [15.0, 12.0, 10.0];
+        let mut rgb = [12.0, 10.0, 9.0];
         for (cx, cy, falloff, shade) in blobs {
             let glow = (-(f32::powi(x - cx, 2) + f32::powi(y - cy, 2)) * falloff).exp();
             for i in 0..3 {
                 rgb[i] = (rgb[i] + shade[i] * glow).min(255.0);
             }
         }
-        Color32::from_rgba_unmultiplied(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, 235)
+        Color32::from_rgba_unmultiplied(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, 240)
     };
     let mut mesh = Mesh::default();
     const STEPS: u32 = 12;
@@ -230,10 +230,10 @@ pub fn background(p: &Painter, r: Rect, nav: Rect, inspector: Rect, header: Rect
         p.line_segment([nav.right_top(), nav.right_bottom()], divider);
         p.line_segment([inspector.left_top(), inspector.left_bottom()], divider);
     } else {
-        p.rect_filled(nav, 0.0, Color32::from_white_alpha(6));
-        p.rect_filled(inspector, 0.0, Color32::from_white_alpha(5));
-        p.rect_filled(header, 0.0, Color32::from_black_alpha(84));
-        let divider = Stroke::new(1.0, Color32::from_white_alpha(28));
+        p.rect_filled(nav, 0.0, Color32::from_white_alpha(5));
+        p.rect_filled(inspector, 0.0, Color32::from_white_alpha(4));
+        p.rect_filled(header, 0.0, Color32::from_black_alpha(120));
+        let divider = Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 34));
         p.line_segment([header.left_bottom(), header.right_bottom()], divider);
         p.line_segment([nav.right_top(), nav.right_bottom()], divider);
         p.line_segment([inspector.left_top(), inspector.left_bottom()], divider);
@@ -395,6 +395,8 @@ pub fn navigation(ui: &mut Ui, r: Rect, label: &str, symbol: &str, active: bool)
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, label));
     if active {
         purple(ui.painter(), r, 7, true);
+        let pill = Rect::from_min_size(pos2(r.left() + 3.0, r.top() + 8.0), vec2(3.5, r.height() - 16.0));
+        ui.painter().rect_filled(pill, 2.0, Color32::from_rgb(254, 243, 199));
     }
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(r, 7, HOVER);

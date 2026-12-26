@@ -36,7 +36,7 @@ use windows::Win32::{
 use crate::{arena, governor, shell::Bounds};
 
 const OCCLUSION_POLL_INTERVAL: Duration = Duration::from_millis(300);
-const KWALL_BUFFER_BYTES: u64 = 48; // 3 * float4
+const KWALL_BUFFER_BYTES: u64 = 64; // 4 * float4
 
 struct KwallPayload {
     photo: Option<(u32, u32, Vec<u8>)>,
@@ -565,7 +565,7 @@ impl Shader {
         target: &Texture,
         data: [f32; 20],
         arena_data: Option<&arena::ArenaUniforms>,
-        kwall_data: Option<[f32; 12]>,
+        kwall_data: Option<[f32; 16]>,
         encoder: &mut CommandEncoder,
     ) {
         gpu.queue
@@ -631,14 +631,14 @@ fn surface_render_size(
     width: u32,
     height: u32,
     backend: Backend,
+    render_scale_pct: u8,
     lite: bool,
     max_dim: u32,
 ) -> (u32, u32) {
     let max_dim = max_dim.max(1);
-    let w = width.clamp(1, max_dim);
-    let h = height.clamp(1, max_dim);
-    // When full-resolution mode is active (lite == false), render at native
-    // monitor resolution clamped only to the GPU hardware limit.
+    let scale = (f64::from(render_scale_pct.clamp(50, 125)) / 100.0).clamp(0.5, 1.25);
+    let w = ((width as f64 * scale).round() as u32).clamp(1, max_dim);
+    let h = ((height as f64 * scale).round() as u32).clamp(1, max_dim);
     if backend != Backend::Dx12 || !lite {
         return (w, h);
     }
@@ -646,10 +646,10 @@ fn surface_render_size(
     if w <= max_w && h <= max_h {
         return (w, h);
     }
-    let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
+    let cap = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
     (
-        ((w as f64 * scale).round() as u32).clamp(1, max_dim),
-        ((h as f64 * scale).round() as u32).clamp(1, max_dim),
+        ((w as f64 * cap).round() as u32).clamp(1, max_dim),
+        ((h as f64 * cap).round() as u32).clamp(1, max_dim),
     )
 }
 
@@ -659,6 +659,7 @@ impl DesktopShader {
         hwnd: HWND,
         bounds: Bounds,
         item: &Wallpaper,
+        render_scale_pct: u8,
         lite: bool,
     ) -> Result<(Self, Arc<Gpu>)> {
         let hwnd_raw = hwnd;
@@ -700,8 +701,14 @@ impl DesktopShader {
         let effective_lite = lite;
         let max_dim = gpu.device.limits().max_texture_dimension_2d;
         let (client_w, client_h) = client_dimensions(hwnd_raw, bounds);
-        let (render_w, render_h) =
-            surface_render_size(client_w, client_h, info.backend, effective_lite, max_dim);
+        let (render_w, render_h) = surface_render_size(
+            client_w,
+            client_h,
+            info.backend,
+            render_scale_pct,
+            effective_lite,
+            max_dim,
+        );
         let mut surface_config = surface
             .get_default_config(&gpu.adapter, render_w, render_h)
             .context("Wallpaper surface is incompatible with this GPU")?;
@@ -808,6 +815,10 @@ impl DesktopShader {
                 self.shader.kwall_img_size[1],
                 config.hue_shift,
                 pulse,
+                config.blur,
+                config.shader_quality.factor(),
+                0.0,
+                0.0,
             ]
         });
         let data = uniforms(
@@ -888,8 +899,22 @@ pub fn thumbnail(item: &Wallpaper, path: &Path) -> Result<()> {
         .then(arena::Arena::demo_uniforms);
     let demo_kwall = shader.kwall_buffer.is_some().then(|| {
         [
-            0.30, 1.0, 0.45, 0.0, 1.0, 1.0, 1.0, 0.0,
-            shader.kwall_img_size[0], shader.kwall_img_size[1], 0.0, 0.0,
+            0.30,
+            1.0,
+            0.45,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            shader.kwall_img_size[0],
+            shader.kwall_img_size[1],
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
         ]
     });
     shader.draw(

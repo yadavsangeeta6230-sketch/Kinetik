@@ -5,11 +5,13 @@ mod audio;
 mod clock;
 mod governor;
 mod kwall;
+mod memory;
 mod proxy;
 mod shader;
 mod shell;
 mod telemetry;
 mod video;
+mod web;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -28,10 +30,10 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use kinetikwall_shared::{
-    ALL_DISPLAYS, CatalogDownloadEntry, CatalogDownloadState, Command, Config, Display, Fps,
-    HotkeyPreset, Kind, RESUME_MESSAGE, Reply, Scaling, Snapshot, Wallpaper, append_log, catalog,
-    catalog_item_in_library, config_dir, config_path, displays, dpi_awareness, listen,
-    read_message, send, set_startup,
+    ALL_DISPLAYS, CatalogDownloadEntry, CatalogDownloadState, ClockSettings, Command, Config,
+    Display, HotkeyPreset, Kind, PerfSettings, RESUME_MESSAGE, Reply, Scaling, Snapshot, Wallpaper,
+    append_log, catalog, catalog_item_in_library, config_dir, config_path, displays, dpi_awareness,
+    listen, read_message, send, set_startup,
     shaders::{MAX_SHADER_BYTES, read_hlsl},
     startup_enabled, validate_local_file, validate_safe_id, validate_thumbnail_path, write_message,
 };
@@ -39,9 +41,12 @@ use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
-use windows::Win32::System::Threading::{
-    BELOW_NORMAL_PRIORITY_CLASS, CreateMutexW, GetCurrentProcess, GetCurrentThread, ReleaseMutex,
-    SetPriorityClass, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
+use windows::Win32::System::{
+    Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+    Threading::{
+        CreateMutexW, GetCurrentThread, ReleaseMutex, SetThreadPriority,
+        THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
+    },
 };
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, WPARAM},
@@ -146,6 +151,20 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let _mutex_guard = MutexGuard(mutex);
+    // Initialize COM as STA on the daemon UI/message thread BEFORE Media Foundation
+    // so embedded Microsoft Edge WebView2 controllers always initialize cleanly.
+    struct ComStaGuard(bool);
+    impl Drop for ComStaGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: Paired with CoInitializeEx on the same thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    // SAFETY: Called once on the main daemon thread before COM/WebView2/MF usage.
+    let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let _com_sta = ComStaGuard(com_hr.is_ok());
     let listener = match listen() {
         Ok(listener) => listener,
         Err(_) if send(&Command::Status).is_ok() => return Ok(()),
@@ -154,13 +173,10 @@ fn run() -> Result<()> {
     let _media = video::MediaRuntime::start()
         .map_err(|error| log_error(&format!("Video startup: {error:#}")))
         .ok();
-    // Run the daemon below normal priority so games, desktop apps, and recording
-    // software always take CPU priority, while avoiding EcoQoS clock throttling
-    // that starves UHD/4K video decoding on efficiency cores.
-    // SAFETY: Lowers this process's own scheduling priority.
-    let _ = unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) };
     let config_missing = config_path().map(|path| !path.exists()).unwrap_or(false);
     let config = Config::load()?;
+    // Apply user-selected process priority (defaults to BelowNormal so games & desktop stay snappy).
+    memory::apply_process_priority(config.process_priority);
     // Re-write the logon task when it already exists so upgraded installs
     // pick up new task settings without reinstalling.
     if startup_enabled()
@@ -224,22 +240,8 @@ fn run() -> Result<()> {
     let bundled_examples_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("shaders").join("examples")));
-    let bundled_names = ["ronin_storm.hlsl"];
-    let retired_examples = [
-        "anime_multiverse.hlsl",
-        "nebula_drift.hlsl",
-        "synthwave_grid.hlsl",
-        "void_singularity.hlsl",
-        "koi_eclipse.hlsl",
-        "kinetik_pulse.hlsl",
-        "solar_aurora.hlsl",
-        "amber_ember.hlsl",
-        "cyber_rain.hlsl",
-        "ocean_biolum.hlsl",
-        "starfield_warp.hlsl",
-        "minimal_waves.hlsl",
-        "kinetik_constellation.html",
-    ];
+    let bundled_names = BUNDLED_EXAMPLES;
+    let retired_examples = RETIRED_EXAMPLES;
     let has_all_bundled = bundled_names.iter().all(|target| {
         config.library.iter().any(|item| {
             item.path
@@ -350,14 +352,18 @@ fn run() -> Result<()> {
                             .run_command(Command::SetMuted(!daemon.config.muted))
                             .map(|_| ()),
                         TrayAction::ToggleClock => daemon
-                            .run_command(Command::SetClock {
+                            .run_command(Command::SetClock(ClockSettings {
                                 show: !daemon.config.show_clock,
                                 clock_24h: daemon.config.clock_24h,
                                 show_date: daemon.config.clock_show_date,
+                                show_seconds: daemon.config.clock_show_seconds,
                                 position: daemon.config.clock_position,
+                                layer: daemon.config.clock_layer,
+                                style: daemon.config.clock_style,
+                                accent_tint: daemon.config.clock_accent_tint,
                                 scale: daemon.config.clock_scale,
                                 opacity: daemon.config.clock_opacity,
-                            })
+                            }))
                             .map(|_| ()),
                         TrayAction::Exit => {
                             running = false;
@@ -508,7 +514,10 @@ fn pipe_loop(listener: interprocess::local_socket::Listener, endpoint: Endpoint)
             let exit = matches!(command, Command::Exit);
             let is_import = matches!(
                 command,
-                Command::Import(_) | Command::ImportKwallFolder(_)
+                Command::Import(_)
+                    | Command::ImportKwallFolder(_)
+                    | Command::ImportWebFolder(_)
+                    | Command::ImportUrl(_)
             );
             let (tx, rx) = mpsc::sync_channel(1);
             match command {
@@ -523,6 +532,18 @@ fn pipe_loop(listener: interprocess::local_socket::Listener, endpoint: Endpoint)
                     let import_endpoint = endpoint.clone();
                     thread::spawn(move || {
                         import_endpoint.post(Request::Import(import_kwall_folder(folder), tx));
+                    });
+                }
+                Command::ImportWebFolder(folder) => {
+                    let import_endpoint = endpoint.clone();
+                    thread::spawn(move || {
+                        import_endpoint.post(Request::Import(import_web_folder(folder), tx));
+                    });
+                }
+                Command::ImportUrl(url) => {
+                    let import_endpoint = endpoint.clone();
+                    thread::spawn(move || {
+                        import_endpoint.post(Request::Import(import_url_item(url), tx));
                     });
                 }
                 command => endpoint.post(Request::Pipe(command, tx)),
@@ -671,6 +692,7 @@ struct Daemon {
     endpoint: Endpoint,
     catalog_downloads: Arc<Mutex<Vec<CatalogDownloadEntry>>>,
     shared_gpu: Option<Arc<shader::Gpu>>,
+    monitor_hz: u32,
 }
 
 impl Daemon {
@@ -710,6 +732,7 @@ impl Daemon {
             endpoint,
             catalog_downloads: Arc::new(Mutex::new(Vec::new())),
             shared_gpu: None,
+            monitor_hz: governor::primary_monitor_hz(),
         }
     }
 
@@ -717,6 +740,7 @@ impl Daemon {
         let current = displays();
         let layout_changed = current != self.display_list;
         self.display_list = current;
+        self.monitor_hz = governor::primary_monitor_hz();
         let status = if self.config.paused {
             "Paused"
         } else {
@@ -916,9 +940,13 @@ impl Daemon {
         // Hold the last frame while a fullscreen app owns the screen or the
         // battery policy says so — media engines and background proxy encoding
         // park so GPU/encoder headroom stays 100% free for games and recorders.
-        let hold = self
-            .governor
-            .should_hold(self.config.pause_fullscreen, self.config.pause_battery);
+        let hold = self.governor.should_hold_ext(
+            self.config.pause_fullscreen,
+            self.config.pause_maximized,
+            self.config.pause_battery,
+            self.config.gpu_pause_threshold,
+            self.sampler.render_gpu(),
+        );
         let proxy_busy = hold
             || self.sampler.render_gpu().is_some_and(|g| g > 65.0)
             || self.governor.scale() < 1.0;
@@ -964,15 +992,22 @@ impl Daemon {
             return;
         };
         if hold {
+            let entering_hold = !self.was_held;
             self.was_held = true;
             engine.hold_until(now + Duration::from_millis(500));
+            engine.update_clocks(&self.config, true);
             if let Some(audio) = &self.audio {
                 audio.set_paused(true);
             }
             for layer in &mut engine.layers {
-                if let LayerKind::Video(video, _) = &mut layer.kind {
-                    video.set_paused(true);
+                match &mut layer.kind {
+                    LayerKind::Video(video, _) => video.set_paused(true),
+                    LayerKind::Web(web) => web.set_paused(true),
+                    LayerKind::Shader(_) => {}
                 }
+            }
+            if entering_hold && self.config.memory_saver {
+                memory::trim_working_set();
             }
             return;
         }
@@ -985,21 +1020,29 @@ impl Daemon {
             audio.set_paused(false);
         }
         for layer in &mut engine.layers {
-            if let LayerKind::Video(video, _) = &mut layer.kind {
-                video.set_paused(false);
+            match &mut layer.kind {
+                LayerKind::Video(video, _) => video.set_paused(false),
+                LayerKind::Web(web) => web.set_paused(false),
+                LayerKind::Shader(_) => {}
             }
         }
+        engine.update_clocks(&self.config, false);
         if now < engine.next_frame() {
             return;
         }
-        engine.update_clocks(&self.config);
         let audio = self
             .audio
             .as_ref()
             .map_or([0.0; 4], |audio| audio.levels(self.config.audio_gain));
         let started = Instant::now();
-        let draw_result = engine.draw(now, &self.config, audio, self.governor.scale());
-        let frame_period = engine.frame_period(&self.config, self.governor.scale());
+        let draw_result = engine.draw(
+            now,
+            &self.config,
+            audio,
+            self.governor.scale(),
+            self.monitor_hz,
+        );
+        let frame_period = engine.frame_period(&self.config, self.governor.scale(), self.monitor_hz);
         let _ = self.sampler.update();
         let render_gpu = self.sampler.render_gpu();
         match draw_result {
@@ -1019,12 +1062,21 @@ impl Daemon {
 
     fn wait(&self) -> u32 {
         let at = self.engine.as_ref().map(Engine::next_frame).or(self.retry);
-        at.map_or(u32::MAX, |at| {
+        let mut ms = at.map_or(u32::MAX, |at| {
             (at.saturating_duration_since(Instant::now())
                 .as_micros()
                 .div_ceil(1000))
             .min(u128::from(u32::MAX - 1)) as u32
-        })
+        });
+        if self.config.show_clock {
+            let cap = if self.config.clock_show_seconds {
+                1000
+            } else {
+                15_000
+            };
+            ms = ms.min(cap);
+        }
+        ms
     }
 
     fn update_hotkey(&mut self) {
@@ -1061,6 +1113,10 @@ impl Daemon {
             "No wallpaper selected"
         } else if self.governor.fullscreen {
             "Paused for fullscreen app"
+        } else if self.governor.maximized {
+            "Paused for maximized window"
+        } else if self.governor.gpu_capped {
+            "Paused (GPU threshold)"
         } else if self.governor.battery {
             "Paused on battery"
         } else if self.error.is_some() && self.engine.is_none() {
@@ -1069,6 +1125,12 @@ impl Daemon {
             self.status
         }
         .into();
+        telemetry.gpu_name = self
+            .shared_gpu
+            .as_ref()
+            .map(|g| g.adapter.get_info().name)
+            .unwrap_or_default();
+        telemetry.monitor_hz = self.monitor_hz;
         telemetry.error = self
             .error
             .clone()
@@ -1106,7 +1168,10 @@ impl Daemon {
         let mut deleted_thumbnail = None;
         let notice = match command {
             Command::Status | Command::Exit => return Ok(None),
-            Command::Import(_) | Command::ImportKwallFolder(_) => {
+            Command::Import(_)
+            | Command::ImportKwallFolder(_)
+            | Command::ImportWebFolder(_)
+            | Command::ImportUrl(_) => {
                 bail!("Import must be prepared by the media worker")
             }
             Command::DownloadCatalog(item) => {
@@ -1339,29 +1404,66 @@ impl Daemon {
                 config.mouse_interactive = value;
                 None
             }
-            Command::SetClock {
-                show,
-                clock_24h,
-                show_date,
-                position,
-                scale,
-                opacity,
-            } => {
-                config.show_clock = show;
-                config.clock_24h = clock_24h;
-                config.clock_show_date = show_date;
-                config.clock_position = position;
-                config.clock_scale = if scale.is_finite() {
-                    scale.clamp(0.5, 2.0)
+            Command::SetCleanWebMode(value) => {
+                config.clean_web_mode = value;
+                None
+            }
+            Command::SetClock(settings) => {
+                config.show_clock = settings.show;
+                config.clock_24h = settings.clock_24h;
+                config.clock_show_date = settings.show_date;
+                config.clock_show_seconds = settings.show_seconds;
+                config.clock_position = settings.position;
+                config.clock_layer = settings.layer;
+                config.clock_style = settings.style;
+                config.clock_accent_tint = settings.accent_tint;
+                config.clock_scale = if settings.scale.is_finite() {
+                    settings.scale.clamp(0.5, 2.0)
                 } else {
                     1.0
                 };
-                config.clock_opacity = if opacity.is_finite() {
-                    opacity.clamp(0.2, 1.0)
+                config.clock_opacity = if settings.opacity.is_finite() {
+                    settings.opacity.clamp(0.2, 1.0)
                 } else {
                     0.92
                 };
                 None
+            }
+            Command::SetPerformance(perf) => {
+                let scale_clamped = perf.render_scale.clamp(50, 125);
+                let gpu_thr = if perf.gpu_pause_threshold == 0 {
+                    0
+                } else {
+                    perf.gpu_pause_threshold.clamp(50, 95)
+                };
+                if config.render_scale != scale_clamped
+                    || config.full_resolution != perf.full_resolution
+                    || config.hardware_decode != perf.hardware_decode
+                {
+                    rebuild = true;
+                }
+                config.performance_profile = perf.profile;
+                config.fps = perf.fps;
+                config.render_scale = scale_clamped;
+                config.shader_quality = perf.shader_quality;
+                config.memory_saver = perf.memory_saver;
+                config.pause_fullscreen = perf.pause_fullscreen;
+                config.pause_maximized = perf.pause_maximized;
+                config.pause_battery = perf.pause_battery;
+                config.gpu_pause_threshold = gpu_thr;
+                config.process_priority = perf.process_priority;
+                config.hardware_decode = perf.hardware_decode;
+                config.ram_cache_limit = perf.ram_cache_limit;
+                config.full_resolution = perf.full_resolution;
+                memory::apply_process_priority(config.process_priority);
+                if config.memory_saver {
+                    memory::trim_working_set();
+                }
+                None
+            }
+            Command::TrimMemoryNow => {
+                memory::trim_working_set();
+                return Ok(Some("Background RAM optimized".into()));
             }
             Command::SetKwallMood(mood) => {
                 config.kwall_mood = mood;
@@ -1433,7 +1535,7 @@ impl Daemon {
         self.update_hotkey();
         self.refresh();
         if let Some(engine) = &mut self.engine {
-            engine.update_clocks(&self.config);
+            engine.update_clocks(&self.config, self.was_held);
         }
         Ok(notice)
     }
@@ -1645,21 +1747,7 @@ impl Daemon {
             .and_then(|p| p.parent().map(|d| d.join("shaders").join("examples")))
         {
             let dir_lc = examples_dir.to_string_lossy().to_ascii_lowercase();
-            let retired = [
-                "anime_multiverse.hlsl",
-                "nebula_drift.hlsl",
-                "synthwave_grid.hlsl",
-                "void_singularity.hlsl",
-                "koi_eclipse.hlsl",
-                "kinetik_pulse.hlsl",
-                "solar_aurora.hlsl",
-                "amber_ember.hlsl",
-                "cyber_rain.hlsl",
-                "ocean_biolum.hlsl",
-                "starfield_warp.hlsl",
-                "minimal_waves.hlsl",
-                "kinetik_constellation.html",
-            ];
+            let retired = RETIRED_EXAMPLES;
             let mut removed_thumbs = Vec::new();
             config.library.retain(|item| {
                 let Some(path) = item.path.as_deref() else {
@@ -1814,8 +1902,79 @@ fn import_kwall_folder(folder: PathBuf) -> Result<(Vec<Wallpaper>, Vec<String>)>
     Ok((vec![item], Vec::new()))
 }
 
+fn import_web_folder(folder: PathBuf) -> Result<(Vec<Wallpaper>, Vec<String>)> {
+    let thumb_dir = config_dir()?.join("thumbnails");
+    fs::create_dir_all(&thumb_dir)?;
+    let id = format!(
+        "web-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis())
+    );
+    let item = web::import_folder_wallpaper(&folder, &id, &thumb_dir)?;
+    Ok((vec![item], Vec::new()))
+}
+
+fn import_url_item(raw_url: String) -> Result<(Vec<Wallpaper>, Vec<String>)> {
+    let url = raw_url.trim().to_string();
+    if !url.starts_with("https://") || url.len() > 2048 || url.contains(['\0', '\r', '\n', ' ']) {
+        bail!("Enter a valid https:// web wallpaper URL.");
+    }
+    let host = url
+        .trim_start_matches("https://")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("Web Wallpaper");
+    let title: String = if host.is_empty() {
+        "Web Wallpaper".into()
+    } else {
+        host.chars().take(100).collect()
+    };
+    let id = format!(
+        "url-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis())
+    );
+    Ok((
+        vec![Wallpaper {
+            id,
+            title,
+            kind: Kind::Url,
+            path: None,
+            url: Some(url),
+            favorite: false,
+            width: 1920,
+            height: 1080,
+            fps: Some(60.0),
+            thumbnail: None,
+        }],
+        Vec::new(),
+    ))
+}
+
+const BUNDLED_EXAMPLES: [&str; 12] = [
+    "ronin_storm.hlsl",
+    "ronin_eclipse.hlsl",
+    "void_singularity.hlsl",
+    "koi_eclipse.hlsl",
+    "kinetik_pulse.hlsl",
+    "solar_aurora.hlsl",
+    "amber_ember.hlsl",
+    "cyber_rain.hlsl",
+    "ocean_biolum.hlsl",
+    "starfield_warp.hlsl",
+    "minimal_waves.hlsl",
+    "kinetik_constellation.html",
+];
+
+const RETIRED_EXAMPLES: [&str; 3] = [
+    "anime_multiverse.hlsl",
+    "nebula_drift.hlsl",
+    "synthwave_grid.hlsl",
+];
+
 fn seed_example_items(existing_paths: &HashSet<String>) -> Option<(Vec<Wallpaper>, bool)> {
-    const EXAMPLES: [&str; 1] = ["ronin_storm.hlsl"];
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let examples_dir = exe_dir.join("shaders").join("examples");
     if !examples_dir.is_dir() {
@@ -1833,7 +1992,7 @@ fn seed_example_items(existing_paths: &HashSet<String>) -> Option<(Vec<Wallpaper
         return None;
     }
     let mut items = Vec::new();
-    for name in EXAMPLES {
+    for name in BUNDLED_EXAMPLES {
         let candidate = examples_dir.join(name);
         if !candidate.is_file() {
             continue;
@@ -1942,7 +2101,23 @@ fn prepare_item(path: &Path, directory: &Path) -> Result<Wallpaper> {
         );
         return kwall::import_kwall_folder(folder, &id, directory);
     }
+    if kind == Kind::Zip {
+        let id = format!(
+            "zip-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis())
+        );
+        return web::import_zip_wallpaper(path, &id, directory);
+    }
     let (mut item, thumbnail) = prepare_item_metadata(path, directory)?;
+    if item.kind == Kind::Html {
+        item.width = 1920;
+        item.height = 1080;
+        item.fps = Some(60.0);
+        item.thumbnail = None;
+        return Ok(item);
+    }
     let source = item
         .path
         .as_deref()
@@ -1959,6 +2134,7 @@ fn prepare_item(path: &Path, directory: &Path) -> Result<Wallpaper> {
 enum LayerKind {
     Shader(Box<shader::DesktopShader>),
     Video(Box<video::DesktopVideo>, Option<f32>),
+    Web(Box<web::DesktopWeb>),
 }
 
 struct Layer {
@@ -2050,13 +2226,16 @@ impl Engine {
         }
         let mut clocks = Vec::new();
         for display in displays {
-            match clock::ClockOverlay::new(host, slot, display.into()) {
+            match clock::ClockOverlay::new(display.into()) {
                 Ok(mut overlay) => {
-                    overlay.update(slot, config);
+                    overlay.update(config, false);
                     clocks.push(overlay);
                 }
                 Err(error) => {
-                    log_error(&format!("Clock overlay unavailable on {}: {error:#}", display.label()));
+                    log_error(&format!(
+                        "Clock overlay unavailable on {}: {error:#}",
+                        display.label()
+                    ));
                 }
             }
         }
@@ -2069,9 +2248,9 @@ impl Engine {
         })
     }
 
-    fn update_clocks(&mut self, config: &Config) {
+    fn update_clocks(&mut self, config: &Config, held: bool) {
         for overlay in &mut self.clocks {
-            overlay.update(self.slot, config);
+            overlay.update(config, held);
         }
     }
 
@@ -2095,69 +2274,75 @@ impl Engine {
         let window = shell::wallpaper_window(host, bounds)?;
         shell::attach(&window, slot, bounds)?;
 
-        let is_shader_like = item.kind.shader() || item.kind.native_pack();
-        let raw_source = item.path.as_deref().context(if is_shader_like {
-            "Wallpaper source file is unavailable"
+        let (kind, proxy_job) = if item.kind.web() {
+            let desktop_web = web::DesktopWeb::new(window.0, bounds, item, config)?;
+            (LayerKind::Web(Box::new(desktop_web)), None)
         } else {
-            "Video has no file path"
-        })?;
-        let max_bytes = is_shader_like.then_some(MAX_SHADER_BYTES);
-        let source = validate_local_file(raw_source, max_bytes)?;
-
-        let (kind, proxy_job) = if is_shader_like {
-            let (desktop_shader, gpu) = shader::DesktopShader::new(
-                shared_gpu.as_ref(),
-                window.0,
-                bounds,
-                item,
-                lite && !config.full_resolution,
-            )?;
-            if shared_gpu.is_none() {
-                *shared_gpu = Some(gpu);
-            }
-            (LayerKind::Shader(Box::new(desktop_shader)), None)
-        } else {
-            // Weak GPUs only cap proxies to 720p when full-resolution mode is turned off.
-            let (plan_w, plan_h) = if lite && !config.full_resolution {
-                proxy::fit_bounds(bounds.width, bounds.height, 1280, 720)
+            let is_shader_like = item.kind.shader() || item.kind.native_pack();
+            let raw_source = item.path.as_deref().context(if is_shader_like {
+                "Wallpaper source file is unavailable"
             } else {
-                (bounds.width, bounds.height)
-            };
-            let plan = proxy::plan(
-                &item.id,
-                &source,
-                item.width,
-                item.height,
-                plan_w,
-                plan_h,
-                item.fps,
-                lite,
-            );
-            let (playback_path, proxy_job) = plan.map_or_else(
-                || (source.clone(), None),
-                |plan| (plan.playback_path, plan.job),
-            );
-            let open = |path: &Path| {
-                video::DesktopVideo::new(
+                "Video has no file path"
+            })?;
+            let max_bytes = is_shader_like.then_some(MAX_SHADER_BYTES);
+            let source = validate_local_file(raw_source, max_bytes)?;
+
+            if is_shader_like {
+                let (desktop_shader, gpu) = shader::DesktopShader::new(
+                    shared_gpu.as_ref(),
                     window.0,
-                    bounds.width,
-                    bounds.height,
+                    bounds,
                     item,
-                    path,
-                    config,
-                    audio,
-                )
-            };
-            let video = match open(&playback_path) {
-                Err(_) if playback_path != source => {
-                    // The cached proxy is unreadable; remove it so it is rebuilt
-                    // from the source instead of stalling every retry.
-                    let _ = fs::remove_file(&playback_path);
-                    open(&source)?
+                    config.render_scale,
+                    lite && !config.full_resolution,
+                )?;
+                if shared_gpu.is_none() {
+                    *shared_gpu = Some(gpu);
                 }
-                result => result?,
-            };
-            (LayerKind::Video(Box::new(video), item.fps), proxy_job)
+                (LayerKind::Shader(Box::new(desktop_shader)), None)
+            } else {
+                // Weak GPUs only cap proxies to 720p when full-resolution mode is turned off.
+                let (plan_w, plan_h) = if lite && !config.full_resolution {
+                    proxy::fit_bounds(bounds.width, bounds.height, 1280, 720)
+                } else {
+                    (bounds.width, bounds.height)
+                };
+                let plan = proxy::plan(
+                    &item.id,
+                    &source,
+                    item.width,
+                    item.height,
+                    plan_w,
+                    plan_h,
+                    item.fps,
+                    lite,
+                );
+                let (playback_path, proxy_job) = plan.map_or_else(
+                    || (source.clone(), None),
+                    |plan| (plan.playback_path, plan.job),
+                );
+                let open = |path: &Path| {
+                    video::DesktopVideo::new(
+                        window.0,
+                        bounds.width,
+                        bounds.height,
+                        item,
+                        path,
+                        config,
+                        audio,
+                    )
+                };
+                let video = match open(&playback_path) {
+                    Err(_) if playback_path != source => {
+                        // The cached proxy is unreadable; remove it so it is rebuilt
+                        // from the source instead of stalling every retry.
+                        let _ = fs::remove_file(&playback_path);
+                        open(&source)?
+                    }
+                    result => result?,
+                };
+                (LayerKind::Video(Box::new(video), item.fps), proxy_job)
+            }
         };
         Ok((
             Layer {
@@ -2203,52 +2388,71 @@ impl Engine {
             .any(|layer| matches!(layer.kind, LayerKind::Shader(_)))
     }
 
-    fn layer_period(&self, layer: &Layer, config: &Config, scale: f32) -> Duration {
-        let fps = match config.fps {
-            Fps::Thirty => 30.0,
-            Fps::Sixty => 60.0,
-            Fps::Auto => match layer.kind {
-                LayerKind::Shader(_) => 30.0,
-                LayerKind::Video(_, fps) => f64::from(fps.unwrap_or(30.0).clamp(1.0, 60.0)),
-            },
+    fn layer_period(&self, layer: &Layer, config: &Config, scale: f32, monitor_hz: u32) -> Duration {
+        let hz = f64::from(monitor_hz.max(30));
+        let default_fps = match layer.kind {
+            LayerKind::Shader(_) => 30.0,
+            LayerKind::Video(_, fps) => f64::from(fps.unwrap_or(30.0).clamp(1.0, 60.0)),
+            LayerKind::Web(_) => 4.0, // WebView2 animates internally; daemon only syncs CSS/memory.
+        };
+        let mut target = config.fps.target(default_fps, hz);
+        if matches!(config.fps, kinetikwall_shared::Fps::Auto) && self.lite && !config.full_resolution {
+            target = target.min(30.0);
         }
-        .min(if self.lite { 30.0 } else { f64::INFINITY })
-            * f64::from(scale.max(1.0 / 6.0));
-        Duration::from_secs_f64(fps.clamp(1.0, 60.0).recip())
+        let fps = if matches!(layer.kind, LayerKind::Web(_)) {
+            4.0
+        } else {
+            target * f64::from(scale.max(1.0 / 6.0))
+        };
+        Duration::from_secs_f64(fps.clamp(1.0, 240.0).recip())
     }
 
-    fn frame_period(&self, config: &Config, scale: f32) -> Duration {
+    fn frame_period(&self, config: &Config, scale: f32, monitor_hz: u32) -> Duration {
         self.layers
             .iter()
-            .map(|layer| self.layer_period(layer, config, scale))
+            .map(|layer| self.layer_period(layer, config, scale, monitor_hz))
             .min()
             .unwrap_or_else(|| Duration::from_secs_f64(1.0 / 30.0))
     }
 
-    fn draw(&mut self, now: Instant, config: &Config, audio: [f32; 4], scale: f32) -> Result<bool> {
+    fn draw(
+        &mut self,
+        now: Instant,
+        config: &Config,
+        audio: [f32; 4],
+        scale: f32,
+        monitor_hz: u32,
+    ) -> Result<bool> {
         let mut drew = false;
+        let hz = f64::from(monitor_hz.max(30));
         let lite = self.lite;
         for layer in &mut self.layers {
             if now < layer.next_frame {
                 continue;
             }
-            let fps = match config.fps {
-                Fps::Thirty => 30.0,
-                Fps::Sixty => 60.0,
-                Fps::Auto => match layer.kind {
-                    LayerKind::Shader(_) => 30.0,
-                    LayerKind::Video(_, fps) => f64::from(fps.unwrap_or(30.0).clamp(1.0, 60.0)),
-                },
+            let default_fps = match layer.kind {
+                LayerKind::Shader(_) => 30.0,
+                LayerKind::Video(_, fps) => f64::from(fps.unwrap_or(30.0).clamp(1.0, 60.0)),
+                LayerKind::Web(_) => 4.0,
+            };
+            let mut target = config.fps.target(default_fps, hz);
+            if matches!(config.fps, kinetikwall_shared::Fps::Auto) && lite && !config.full_resolution
+            {
+                target = target.min(30.0);
             }
-            .min(if lite { 30.0 } else { f64::INFINITY })
-                * f64::from(scale.max(1.0 / 6.0));
-            let period = Duration::from_secs_f64(fps.clamp(1.0, 60.0).recip());
+            let fps = if matches!(layer.kind, LayerKind::Web(_)) {
+                4.0
+            } else {
+                target * f64::from(scale.max(1.0 / 6.0))
+            };
+            let period = Duration::from_secs_f64(fps.clamp(1.0, 240.0).recip());
             let next = layer.next_frame + period;
             layer.next_frame = if next > now { next } else { now + period };
             drew = true;
             match &mut layer.kind {
                 LayerKind::Shader(shader) => shader.draw(config, audio)?,
                 LayerKind::Video(video, _) => video.draw(config)?,
+                LayerKind::Web(web) => web.draw(config)?,
             }
         }
         Ok(drew)

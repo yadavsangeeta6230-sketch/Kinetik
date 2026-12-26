@@ -375,12 +375,7 @@ pub fn launch_silent_installer(installer_path: &Path) -> Result<()> {
         "Unexpected updater executable name"
     );
     Command::new(&validated)
-        .args([
-            "/VERYSILENT",
-            "/SUPPRESSMSGBOXES",
-            "/NORESTART",
-            "/RELAUNCHSTUDIO=1",
-        ])
+        .args(["--silent", "--relaunch"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -18,6 +18,8 @@ png.workspace = true
 raw-window-handle.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+webview2-com = "0.38"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 tray-icon = "0.24"
 windows-core = "0.61"
 wasapi = "0.28"
