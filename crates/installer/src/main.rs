@@ -29,7 +29,7 @@ use windows::{
             RegSetValueExW,
         },
     },
-    core::{PCWSTR, w},
+    core::PCWSTR,
 };
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

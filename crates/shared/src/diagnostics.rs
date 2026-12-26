@@ -436,8 +436,13 @@ fn arch_enum() -> &'static str {
 fn fps_enum(fps: Fps) -> &'static str {
     match fps {
         Fps::Auto => "auto",
+        Fps::Fifteen => "15",
+        Fps::TwentyFour => "24",
         Fps::Thirty => "30",
+        Fps::FortyFive => "45",
         Fps::Sixty => "60",
+        Fps::OneTwenty => "120",
+        Fps::Monitor => "monitor",
     }
 }
 
