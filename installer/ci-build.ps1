@@ -95,7 +95,7 @@ foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
 Write-Host 'All installed file hashes match staging payload!'
 
 $uninstReg = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KinetikWall' -ErrorAction Stop
-if ($uninstReg.DisplayVersion -ne '2.0.0' -or $uninstReg.Publisher -ne 'Kinetik Labs') {
+if ($uninstReg.DisplayVersion -ne '2.0.1' -or $uninstReg.Publisher -ne 'Kinetik Labs') {
     throw "Unexpected Uninstall registry metadata: $($uninstReg.DisplayVersion) / $($uninstReg.Publisher)"
 }
 Write-Host "Uninstall Registry entry verified: $($uninstReg.DisplayName) v$($uninstReg.DisplayVersion)"

@@ -14,11 +14,12 @@ use windows::{
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, HTTRANSPARENT, HWND_BOTTOM,
-            HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
-            ULW_ALPHA, UpdateLayeredWindow, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW,
-            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowW, GW_HWNDPREV, GetWindow,
+            HTTRANSPARENT, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MA_NOACTIVATE, RegisterClassW,
+            SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_MOUSEACTIVATE,
+            WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
     core::{PCWSTR, w},
@@ -173,10 +174,24 @@ impl ClockOverlay {
                 );
             }
             if !want_top {
-                // Keep behind normal apps while staying visible over the desktop layer.
+                // On Windows 11 (incl. Build 26300), HWND_BOTTOM drops the clock *under* Progman
+                // so it disappears behind the wallpaper. Instead, insert immediately ABOVE Progman
+                // (so it is always visible on the desktop) and strictly BELOW every normal app window.
+                let mut insert_after = HWND_TOP;
+                if let Ok(progman) = FindWindowW(w!("Progman"), None)
+                    && !progman.0.is_null()
+                {
+                    let mut above = GetWindow(progman, GW_HWNDPREV).unwrap_or_default();
+                    while above == self.hwnd && !above.0.is_null() {
+                        above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
+                    }
+                    if !above.0.is_null() {
+                        insert_after = above;
+                    }
+                }
                 let _ = SetWindowPos(
                     self.hwnd,
-                    Some(HWND_BOTTOM),
+                    Some(insert_after),
                     0,
                     0,
                     0,

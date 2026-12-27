@@ -1155,8 +1155,28 @@ impl Studio {
                 self.command(Command::SetMouseInteractive(!interactive));
             }
             if item.kind.web() {
+                ui.add_space(4.0);
+                if ui
+                    .add_sized(
+                        vec2(ui.available_width(), 32.0),
+                        Button::new(
+                            RichText::new("Open Wallpaper's Own Settings")
+                                .strong()
+                                .color(Color32::from_rgb(20, 12, 4)),
+                        )
+                        .fill(ACCENT)
+                        .corner_radius(CornerRadius::same(7)),
+                    )
+                    .on_hover_text(
+                        "Open this wallpaper's built-in controls (Mood, Date, Clock, Effects). Closing that window updates your desktop live.",
+                    )
+                    .clicked()
+                {
+                    self.command(Command::OpenWebSettings(item.id.clone()));
+                }
+                ui.add_space(2.0);
                 let clean = cfg.clean_web_mode;
-                if setting(ui, "Clean desktop mode", clean) {
+                if setting(ui, "Hide floating hint & gear on desktop", clean) {
                     self.command(Command::SetCleanWebMode(!clean));
                 }
             }

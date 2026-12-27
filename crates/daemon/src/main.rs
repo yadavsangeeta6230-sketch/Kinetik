@@ -693,6 +693,7 @@ struct Daemon {
     catalog_downloads: Arc<Mutex<Vec<CatalogDownloadEntry>>>,
     shared_gpu: Option<Arc<shader::Gpu>>,
     monitor_hz: u32,
+    web_settings: Option<web::WebSettingsPopup>,
 }
 
 impl Daemon {
@@ -733,6 +734,7 @@ impl Daemon {
             catalog_downloads: Arc::new(Mutex::new(Vec::new())),
             shared_gpu: None,
             monitor_hz: governor::primary_monitor_hz(),
+            web_settings: None,
         }
     }
 
@@ -925,6 +927,16 @@ impl Daemon {
     }
 
     fn draw(&mut self) {
+        if let Some(popup) = &mut self.web_settings {
+            if !popup.is_alive() {
+                self.web_settings = None;
+                if let Some(engine) = &mut self.engine {
+                    engine.reload_web();
+                }
+            } else {
+                popup.sync_bounds();
+            }
+        }
         let now = Instant::now();
         if self.retry.is_some_and(|at| now >= at) {
             self.refresh();
@@ -1075,6 +1087,9 @@ impl Daemon {
                 15_000
             };
             ms = ms.min(cap);
+        }
+        if self.web_settings.is_some() {
+            ms = ms.min(150);
         }
         ms
     }
@@ -1407,6 +1422,26 @@ impl Daemon {
             Command::SetCleanWebMode(value) => {
                 config.clean_web_mode = value;
                 None
+            }
+            Command::OpenWebSettings(id) => {
+                if !validate_safe_id(&id) {
+                    bail!("Invalid wallpaper identifier");
+                }
+                let item = config
+                    .wallpaper(&id)
+                    .cloned()
+                    .context("Wallpaper no longer exists")?;
+                if !item.kind.web() {
+                    bail!("Built-in wallpaper settings are only for Web / HTML / ZIP wallpapers.");
+                }
+                // Drop any previous popup before opening a fresh one.
+                self.web_settings = None;
+                let popup = web::WebSettingsPopup::open(&item)?;
+                self.web_settings = Some(popup);
+                return Ok(Some(format!(
+                    "Opened {} settings — close that window when done to apply live.",
+                    item.title
+                )));
             }
             Command::SetClock(settings) => {
                 config.show_clock = settings.show;
@@ -2251,6 +2286,14 @@ impl Engine {
     fn update_clocks(&mut self, config: &Config, held: bool) {
         for overlay in &mut self.clocks {
             overlay.update(config, held);
+        }
+    }
+
+    fn reload_web(&mut self) {
+        for layer in &mut self.layers {
+            if let LayerKind::Web(web) = &mut layer.kind {
+                web.reload();
+            }
         }
     }
 

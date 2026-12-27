@@ -1658,6 +1658,7 @@ pub enum Command {
     SetFullResolution(bool),
     SetMouseInteractive(bool),
     SetCleanWebMode(bool),
+    OpenWebSettings(String),
     SetKwallMood(KwallMood),
     SetClock(ClockSettings),
     SetPerformance(PerfSettings),
