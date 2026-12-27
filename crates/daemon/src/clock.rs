@@ -174,21 +174,7 @@ impl ClockOverlay {
                 );
             }
             if !want_top {
-                // On Windows 11 (incl. Build 26300), HWND_BOTTOM drops the clock *under* Progman
-                // so it disappears behind the wallpaper. Instead, insert immediately ABOVE Progman
-                // (so it is always visible on the desktop) and strictly BELOW every normal app window.
-                let mut insert_after = HWND_TOP;
-                if let Ok(progman) = FindWindowW(w!("Progman"), None)
-                    && !progman.0.is_null()
-                {
-                    let mut above = GetWindow(progman, GW_HWNDPREV).unwrap_or_default();
-                    while above == self.hwnd && !above.0.is_null() {
-                        above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
-                    }
-                    if !above.0.is_null() {
-                        insert_after = above;
-                    }
-                }
+                let insert_after = desktop_insert_after(self.hwnd);
                 let _ = SetWindowPos(
                     self.hwnd,
                     Some(insert_after),
@@ -614,7 +600,7 @@ impl ClockOverlay {
             let insert_after = if want_top {
                 HWND_TOPMOST
             } else {
-                HWND_BOTTOM
+                desktop_insert_after(self.hwnd)
             };
             let _ = SetWindowPos(
                 self.hwnd,
@@ -629,6 +615,28 @@ impl ClockOverlay {
             self.visible = true;
         }
         Ok(())
+    }
+}
+
+/// On Windows 11 (incl. Build 26300), `HWND_BOTTOM` drops a top-level `WS_POPUP` window
+/// *under* `Progman` so it disappears behind the wallpaper. Placing it immediately above
+/// `Progman` (below the lowest normal app window above `Progman`) keeps it always visible
+/// on the desktop while staying behind open apps.
+unsafe fn desktop_insert_after(self_hwnd: HWND) -> HWND {
+    // SAFETY: Read-only Win32 Z-order lookup.
+    unsafe {
+        if let Ok(progman) = FindWindowW(w!("Progman"), None)
+            && !progman.0.is_null()
+        {
+            let mut above = GetWindow(progman, GW_HWNDPREV).unwrap_or_default();
+            while above == self_hwnd && !above.0.is_null() {
+                above = GetWindow(above, GW_HWNDPREV).unwrap_or_default();
+            }
+            if !above.0.is_null() {
+                return above;
+            }
+        }
+        HWND_TOP
     }
 }
 
