@@ -1392,27 +1392,28 @@ impl Studio {
 
     fn performance(&mut self, ui: &mut Ui) {
         let cfg = self.snapshot.config.clone();
-        let t = &self.snapshot.telemetry;
-        let gpu_label = if !t.gpu_name.is_empty() {
-            t.gpu_name.as_str()
+        let gpu_label = if !self.snapshot.telemetry.gpu_name.is_empty() {
+            self.snapshot.telemetry.gpu_name.as_str()
         } else {
             self.gpu_vendor_name.as_str()
         };
-        let hz_str = if t.monitor_hz > 0 {
-            format!("{} Hz", t.monitor_hz)
+        let hz_str = if self.snapshot.telemetry.monitor_hz > 0 {
+            format!("{} Hz", self.snapshot.telemetry.monitor_hz)
         } else {
             "Auto Hz".into()
         };
-        let ram_str = t
+        let ram_str = self
+            .snapshot
+            .telemetry
             .ram_mb
             .map_or_else(|| "—".into(), |r| format!("{r:.0} MB RAM"));
+        let hw_line = format!(
+            "{gpu_label}  ·  {}  ·  {hz_str}  ·  {ram_str}",
+            self.gpu_backend_name
+        );
 
         group(ui, "Hardware & live budget", |ui| {
-            ui.label(
-                RichText::new(format!("{gpu_label}  ·  {}  ·  {hz_str}  ·  {ram_str}", self.gpu_backend_name))
-                    .size(13.0)
-                    .color(TEXT),
-            );
+            ui.label(RichText::new(hw_line).size(13.0).color(TEXT));
             ui.label(
                 RichText::new("Every performance & memory control is unlocked — pick a preset or customize every knob.")
                     .color(MUTED),
